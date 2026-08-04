@@ -1,0 +1,32 @@
+# Dependencias
+node_modules/
+
+# Build y empaquetado
+dist/
+.vite/
+.package/
+bookie-*.zip
+
+# Claves de firma de la extensión — NUNCA deben subirse.
+# El ID de la extensión, y con él el URI de redireccionamiento de OAuth, se
+# deriva de este par de claves: quien lo tenga puede publicar una extensión que
+# se haga pasar por esta.
+.keys/
+*.pem
+*.key
+*.p12
+
+# Credenciales y entorno
+.env
+.env.*
+
+# Cobertura y logs
+coverage/
+*.log
+npm-debug.log*
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+*.local
+*.swp

@@ -1,0 +1,351 @@
+import { Store } from '../core/db';
+import { Mutations } from '../core/mutations';
+import { bookmarksOf, boards, categoriesOf, orphanBookmarks } from '../core/selectors';
+import type { Op, State } from '../core/types';
+import { SyncManager } from '../sync/manager';
+import { confirmDialog, formDialog } from './ui/dialog';
+import { enableDragAndDrop, type DropResult } from './ui/dnd';
+import { closeMenu } from './ui/menu';
+import { defaultDeviceName, openSettings, renderSyncBadge } from './ui/settings';
+import {
+  parseColumnDropId,
+  renderBoard,
+  renderBoardList,
+  renderStats,
+  type Actions,
+} from './ui/view';
+
+const ACTIVE_BOARD_KEY = 'bookie:activeBoard';
+
+/**
+ * Controlador de la start page.
+ *
+ * Toda mutación sigue el mismo camino: se construye una op, se appendea al log,
+ * el estado se repliega y se vuelve a renderizar. No hay ningún atajo que
+ * escriba el estado directamente — si lo hubiera, ese cambio no se sincronizaría.
+ */
+class App {
+  private store!: Store;
+  private mut!: Mutations;
+  /** Opcional: el tablero se dibuja antes de que el sync exista. */
+  private sync?: SyncManager;
+  private activeBoardId: string | null = null;
+  private query = '';
+
+  private readonly $boards = document.getElementById('boards') as HTMLElement;
+  private readonly $board = document.getElementById('board') as HTMLElement;
+  private readonly $search = document.getElementById('search') as HTMLInputElement;
+  private readonly $stats = document.getElementById('board-stats') as HTMLElement;
+  private readonly $addBoard = document.getElementById('add-board') as HTMLButtonElement;
+  private readonly $addCategory = document.getElementById('add-category') as HTMLButtonElement;
+  private readonly $syncBadge = document.getElementById('sync-badge') as HTMLElement;
+
+  async start(): Promise<void> {
+    this.store = await Store.open();
+    this.mut = new Mutations(this.store.deviceId, this.store.clock);
+
+    this.activeBoardId = localStorage.getItem(ACTIVE_BOARD_KEY);
+
+    this.$search.addEventListener('input', () => {
+      this.query = this.$search.value;
+      this.render();
+    });
+    this.$addBoard.addEventListener('click', () => this.actions.addBoard());
+    this.$addCategory.addEventListener('click', () => {
+      if (this.activeBoardId) this.actions.addCategory(this.activeBoardId, 0);
+    });
+
+    enableDragAndDrop(document.body, (r) => void this.onDrop(r));
+    document.addEventListener('keydown', (ev) => this.onKey(ev));
+
+    // Se pinta antes de tocar la red: el new tab nunca espera a Drive.
+    this.render();
+
+    const sync = new SyncManager(this.store);
+    this.sync = sync;
+    sync.onChange(() => this.paintSyncBadge());
+    // Cuando llegan ops de otra máquina el estado ya cambió, así que hay que
+    // volver a dibujar el tablero, no solo el indicador.
+    sync.onChange((status) => {
+      if (status.state === 'idle' && (status.lastResult?.pulled ?? 0) > 0) this.render();
+    });
+    this.paintSyncBadge();
+    void this.ensureDeviceName().then(() => sync.start());
+  }
+
+  private paintSyncBadge(): void {
+    const sync = this.sync;
+    if (!sync) return;
+    renderSyncBadge(this.$syncBadge, sync.getStatus(), () =>
+      openSettings({
+        manager: sync,
+        deviceId: this.store.deviceId,
+        deviceName: (id) => this.store.getState().devs[id]?.name || null,
+        renameDevice: (name) => {
+          void this.push((m) => m.nameDevice(this.store.deviceId, name));
+        },
+      }),
+    );
+  }
+
+  /**
+   * Bautiza esta máquina la primera vez, para que la pantalla de sync muestre
+   * "Chrome en Linux" y no un id hexadecimal. El usuario después lo cambia.
+   */
+  private async ensureDeviceName(): Promise<void> {
+    const id = this.store.deviceId;
+    if (this.store.getState().devs[id]?.name) return;
+    await this.push((m) => m.nameDevice(id, defaultDeviceName(id)));
+  }
+
+  // --- Infraestructura ---
+
+  /**
+   * Crea una op contra el estado actual, la persiste y la devuelve.
+   *
+   * Devuelve la op (no el estado) porque quien crea una entidad necesita su id,
+   * y `op.eid` lo tiene de forma exacta. Deducirlo del estado sería adivinar.
+   */
+  private async push(make: (m: Mutations, s: State) => Op): Promise<Op> {
+    const op = make(this.mut, this.store.getState());
+    await this.store.apply(op);
+    // Con debounce: una ráfaga (borrar un board en cascada son N ops) sube en
+    // una sola pasada en vez de N escrituras a Drive.
+    this.sync?.schedulePush();
+    return op;
+  }
+
+  private render(): void {
+    const state = this.store.getState();
+    const all = boards(state);
+
+    if (this.activeBoardId === null || !all.some((b) => b.id === this.activeBoardId)) {
+      this.activeBoardId = all[0]?.id ?? null;
+    }
+    if (this.activeBoardId) localStorage.setItem(ACTIVE_BOARD_KEY, this.activeBoardId);
+
+    this.$addCategory.disabled = this.activeBoardId === null;
+    renderBoardList(this.$boards, state, this.activeBoardId, this.actions);
+    renderBoard(this.$board, state, this.activeBoardId, this.query, this.actions);
+    renderStats(this.$stats, state, this.activeBoardId);
+  }
+
+  private onKey(ev: KeyboardEvent): void {
+    const typing = (ev.target as HTMLElement)?.matches('input, textarea');
+    if (ev.key === '/' && !typing) {
+      ev.preventDefault();
+      this.$search.focus();
+      return;
+    }
+    if (ev.key === 'Escape') {
+      closeMenu();
+      if (this.query) {
+        this.query = '';
+        this.$search.value = '';
+        this.render();
+      }
+    }
+  }
+
+  // --- Drag & drop ---
+
+  /**
+   * Reordenar y mover entre contenedores es la misma op, y toca un puñado de
+   * campos: la clave fraccional de orden y, para categorías, la columna.
+   */
+  private async onDrop(r: DropResult): Promise<void> {
+    switch (r.kind) {
+      case 'bm':
+        await this.push((m, s) => m.moveBookmark(s, r.id, r.containerId, r.index));
+        break;
+      case 'cat': {
+        const { boardId, column } = parseColumnDropId(r.containerId);
+        await this.push((m, s) => m.moveCategory(s, r.id, boardId, column, r.index));
+        break;
+      }
+      case 'board':
+        await this.push((m, s) => m.moveBoard(s, r.id, r.index));
+        break;
+    }
+    this.render();
+  }
+
+  // --- Acciones ---
+
+  private readonly actions: Actions = {
+    selectBoard: (id) => {
+      this.activeBoardId = id;
+      this.render();
+    },
+
+    addBoard: () => {
+      void (async () => {
+        const data = await formDialog({
+          title: 'Nuevo tablero',
+          fields: [{ name: 'title', label: 'Nombre', placeholder: 'Trabajo', required: true }],
+          submitLabel: 'Crear',
+        });
+        if (!data?.title) return;
+        const op = await this.push((m, s) => m.addBoard(s, data.title!));
+        this.activeBoardId = op.eid;
+        this.render();
+      })();
+    },
+
+    renameBoard: (id, title) => {
+      void this.push((m) => m.renameBoard(id, title)).then(() => this.render());
+    },
+
+    deleteBoard: (id) => {
+      void (async () => {
+        const state = this.store.getState();
+        const cats = categoriesOf(state, id);
+        const total = cats.reduce((n, c) => n + bookmarksOf(state, c.id).length, 0);
+
+        const ok = await confirmDialog({
+          title: 'Eliminar tablero',
+          message:
+            total > 0
+              ? `Se eliminarán ${cats.length} categoría(s) y ${total} bookmark(s).`
+              : 'El tablero está vacío.',
+          confirmLabel: 'Eliminar',
+          danger: true,
+        });
+        if (!ok) return;
+
+        // Borrado en cascada: sin esto las categorías quedarían vivas pero sin
+        // tablero que las muestre, o sea invisibles pero ocupando lugar.
+        for (const cat of cats) {
+          for (const bm of bookmarksOf(this.store.getState(), cat.id)) {
+            await this.push((m) => m.deleteBookmark(bm.id));
+          }
+          await this.push((m) => m.deleteCategory(cat.id));
+        }
+        await this.push((m) => m.deleteBoard(id));
+        this.activeBoardId = null;
+        this.render();
+      })();
+    },
+
+    addCategory: (boardId, column) => {
+      void (async () => {
+        const data = await formDialog({
+          title: 'Nueva categoría',
+          fields: [{ name: 'title', label: 'Nombre', placeholder: 'Documentación', required: true }],
+          submitLabel: 'Crear',
+        });
+        if (!data?.title) return;
+        await this.push((m, s) => m.addCategory(s, boardId, data.title!, null, column));
+        this.render();
+      })();
+    },
+
+    renameCategory: (id, title) => {
+      void this.push((m) => m.updateCategory(id, { title })).then(() => this.render());
+    },
+
+    recolorCategory: (id, color) => {
+      void this.push((m) => m.updateCategory(id, { color })).then(() => this.render());
+    },
+
+    deleteCategory: (id) => {
+      void (async () => {
+        const items = bookmarksOf(this.store.getState(), id);
+        const ok = await confirmDialog({
+          title: 'Eliminar categoría',
+          message:
+            items.length > 0
+              ? `Se eliminarán ${items.length} bookmark(s).`
+              : 'La categoría está vacía.',
+          confirmLabel: 'Eliminar',
+          danger: true,
+        });
+        if (!ok) return;
+
+        for (const bm of items) await this.push((m) => m.deleteBookmark(bm.id));
+        await this.push((m) => m.deleteCategory(id));
+        this.render();
+      })();
+    },
+
+    addBookmark: (catId) => {
+      void (async () => {
+        const data = await formDialog({
+          title: 'Agregar bookmark',
+          fields: [
+            { name: 'url', label: 'URL', type: 'url', placeholder: 'https://…', required: true },
+            { name: 'title', label: 'Título', placeholder: 'Opcional' },
+          ],
+          submitLabel: 'Agregar',
+        });
+        if (!data?.url) return;
+        const url = normalizeUrl(data.url);
+        await this.push((m, s) => m.addBookmark(s, catId, url, data.title?.trim() || hostOf(url)));
+        this.render();
+      })();
+    },
+
+    editBookmark: (id) => {
+      void (async () => {
+        const bm = this.store.getState().bms[id];
+        if (!bm) return;
+        const data = await formDialog({
+          title: 'Editar bookmark',
+          fields: [
+            { name: 'title', label: 'Título', value: bm.title, required: true },
+            { name: 'url', label: 'URL', type: 'url', value: bm.url, required: true },
+            { name: 'note', label: 'Nota', value: bm.note ?? '', placeholder: 'Opcional' },
+          ],
+        });
+        if (!data) return;
+        await this.push((m) =>
+          m.updateBookmark(id, {
+            title: data.title!.trim(),
+            url: normalizeUrl(data.url!),
+            note: data.note?.trim() || null,
+          }),
+        );
+        this.render();
+      })();
+    },
+
+    deleteBookmark: (id) => {
+      // Sin confirmación: borrar un bookmark es barato y confirmar cada uno
+      // vuelve la limpieza insoportable.
+      // TODO(undo): con un op kind 'undel' esto pasa a ser reversible.
+      void this.push((m) => m.deleteBookmark(id)).then(() => this.render());
+    },
+
+    rescueOrphans: (boardId) => {
+      void (async () => {
+        const orphans = orphanBookmarks(this.store.getState());
+        if (orphans.length === 0) return;
+
+        const created = await this.push((m, s) => m.addCategory(s, boardId, 'Rescatados'));
+        const catId = created.eid;
+
+        for (const bm of orphans) {
+          const atEnd = bookmarksOf(this.store.getState(), catId).length;
+          await this.push((m, s) => m.moveBookmark(s, bm.id, catId, atEnd));
+        }
+        this.render();
+      })();
+    },
+  };
+}
+
+/** Completa el esquema si falta: la gente escribe "github.com", no la URL entera. */
+function normalizeUrl(raw: string): string {
+  const value = raw.trim();
+  return /^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`;
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+}
+
+void new App().start();

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bookie</title>
+    <link rel="icon" href="/icons/icon-32.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="sidebar-brand">
+          <img class="sidebar-logo" src="/icons/icon-32.png" alt="" width="20" height="20" />
+          <span class="sidebar-name">bookie</span>
+        </div>
+
+        <div class="sidebar-section">
+          <span class="sidebar-section-title">Tus tableros</span>
+          <button id="add-board" class="icon-btn" type="button" title="Nuevo tablero" aria-label="Nuevo tablero">+</button>
+        </div>
+        <nav id="boards" class="board-list"></nav>
+
+        <button id="sync-badge" class="sync-badge" type="button" title="Sincronización"></button>
+      </aside>
+
+      <div class="main">
+        <header class="topbar">
+          <span class="topbar-search-icon" aria-hidden="true">⌕</span>
+          <input id="search" class="search" type="search" placeholder="Escriba para buscar" />
+        </header>
+
+        <div class="toolbar">
+          <button id="add-category" class="btn btn--toolbar" type="button">+ Crear categoría</button>
+          <span id="board-stats" class="toolbar-stats"></span>
+        </div>
+
+        <main id="board" class="columns"></main>
+      </div>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!--
+    Bookie: marcapáginas peludo con bandolera.
+
+    Diseño original, no el retrato de ningún personaje con derechos: lo que se
+    busca es el juego de palabras (bookie / wookiee), no la copia.
+
+    Jerarquía de lectura, de lejos a cerca:
+      1. Silueta angosta con muesca en V  → marcapáginas
+      2. Marrón + banda diagonal          → criatura peluda
+      3. Ojos, hocico, cejas              → personaje
+
+    Los lados van RECTOS a propósito. Una primera versión los tenía dentados
+    para sugerir pelaje y el resultado se leía como cabeza de oso: los dientes
+    competían con la muesca y mataban la mitad del concepto. El pelaje ahora
+    vive arriba y en la textura, donde no le pelea a la silueta.
+  -->
+  <defs>
+    <linearGradient id="fur" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0" stop-color="#B0783F"/>
+      <stop offset="0.5" stop-color="#8B5727"/>
+      <stop offset="1" stop-color="#5E3818"/>
+    </linearGradient>
+
+    <linearGradient id="strap" x1="0" y1="0" x2="1" y2="0.4">
+      <stop offset="0" stop-color="#5E5349"/>
+      <stop offset="1" stop-color="#3B342C"/>
+    </linearGradient>
+
+    <!--
+      Lados con ondas SUAVES (curvas, no dientes). Con dientes de 3px el borde
+      se leía como ruido de rasterizado a 48px en vez de pelaje; con curvas de
+      amplitud 2 se lee orgánico en grande y limpio en chico.
+    -->
+    <path id="body" d="
+      M 32 16
+      L 42 6 L 53 15 L 64 3 L 75 15 L 86 6 L 96 16
+      Q 99 32 96 48 Q 99 64 96 80 Q 99 96 96 112
+      L 96 125 L 64 96 L 32 125 L 32 112
+      Q 29 96 32 80 Q 29 64 32 48 Q 29 32 32 16
+      Z"/>
+
+    <clipPath id="inside">
+      <use href="#body"/>
+    </clipPath>
+  </defs>
+
+  <use href="#body" fill="url(#fur)"/>
+
+  <g clip-path="url(#inside)">
+    <!-- Sombra lateral: da volumen sin agregar formas que compitan. -->
+    <path d="M32 0 h16 v128 h-16 z" fill="#4A2C12" opacity="0.16"/>
+    <path d="M84 0 h16 v128 h-16 z" fill="#4A2C12" opacity="0.1"/>
+
+    <ellipse cx="64" cy="57" rx="19" ry="14" fill="#D8AC7B"/>
+    <ellipse cx="64" cy="50" rx="8" ry="6" fill="#241608"/>
+
+    <!-- Cejas: sin ellas la cara queda inexpresiva y parece un tronco. -->
+    <g stroke="#4A2C12" stroke-width="5.5" stroke-linecap="round">
+      <path d="M41 27 q9 -5 18 -1"/>
+      <path d="M87 27 q-9 -5 -18 -1"/>
+    </g>
+
+    <g fill="#241608">
+      <circle cx="48" cy="38" r="8.5"/>
+      <circle cx="80" cy="38" r="8.5"/>
+    </g>
+    <g fill="#FFFFFF" opacity="0.95">
+      <circle cx="50.5" cy="35" r="3"/>
+      <circle cx="82.5" cy="35" r="3"/>
+    </g>
+
+    <!-- Bandolera. El clip la recorta contra la muesca y queda integrada. -->
+    <path d="M18 80 L 110 104" stroke="url(#strap)" stroke-width="17"/>
+    <g fill="#D0C3A9">
+      <circle cx="36" cy="85" r="3.2"/>
+      <circle cx="60" cy="91" r="3.2"/>
+      <circle cx="84" cy="97" r="3.2"/>
+    </g>
+  </g>
+
+  <!-- Borde propio: despega el ícono de fondos claros y oscuros por igual. -->
+  <use href="#body" fill="none" stroke="#331E0D" stroke-width="3.5" stroke-linejoin="round"/>
+</svg>

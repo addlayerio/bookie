@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!--
+    Variante para 16px y 32px.
+
+    A ese tamaño cada rasgo ocupa uno o dos píxeles, así que el detalle no se
+    encoge: se empasta. Contra eso no sirve achicar el ícono grande, hay que
+    sacar elementos y agrandar los que quedan.
+
+    Se van:  cejas, brillos de los ojos, ondas de los lados, tachas, degradés.
+    Crecen:  ojos, hocico, grosor de la bandolera, muesca en V.
+  -->
+  <defs>
+    <path id="body-s" d="
+      M 30 18
+      L 43 6 L 55 16 L 64 4 L 73 16 L 85 6 L 98 18
+      L 98 126 L 64 96 L 30 126
+      Z"/>
+    <clipPath id="inside-s">
+      <use href="#body-s"/>
+    </clipPath>
+  </defs>
+
+  <use href="#body-s" fill="#8B5727"/>
+
+  <g clip-path="url(#inside-s)">
+    <ellipse cx="64" cy="56" rx="24" ry="18" fill="#DEB484"/>
+    <ellipse cx="64" cy="48" rx="10" ry="7.5" fill="#241608"/>
+    <g fill="#241608">
+      <circle cx="45" cy="34" r="11"/>
+      <circle cx="83" cy="34" r="11"/>
+    </g>
+    <path d="M14 80 L 114 106" stroke="#3B342C" stroke-width="23"/>
+  </g>
+
+  <use href="#body-s" fill="none" stroke="#331E0D" stroke-width="5" stroke-linejoin="round"/>
+</svg>
