@@ -49,10 +49,14 @@ edpkpneffimafpglmceadcnkanpogohp
 2. Activá la **Google Drive API**
 3. Credenciales → Crear credenciales → **ID de cliente de OAuth** → tipo
    **Aplicación web** (no "Extensión de Chrome", ver abajo)
-4. En **URIs de redireccionamiento autorizados**, agregá exactamente:
+4. En **URIs de redireccionamiento autorizados**, agregá **los dos**:
    ```
-   https://edpkpneffimafpglmceadcnkanpogohp.chromiumapp.org/
+   https://edpkpneffimafpglmceadcnkanpogohp.chromiumapp.org/   ← desarrollo (unpacked)
+   https://kpefiblmcpjjmgiimkkenbcpdbhokelj.chromiumapp.org/   ← publicado (Web Store)
    ```
+   El ID de la extensión forma parte del URI, y la versión unpacked y la
+   publicada tienen IDs distintos: la primera sale del `key` del manifest, la
+   segunda la asigna la Store. Registrar solo uno rompe la otra versión.
 5. En la pantalla de consentimiento: **Externo**, modo *Testing*, agregate como
    usuario de prueba, y sumá el scope `.../auth/drive.appdata`
 6. Copiá el client_id generado en `oauth2.client_id` del `manifest.json`

@@ -252,7 +252,8 @@ el contenido de la página, sin la barra de Chrome.
 - [ ] Al menos una captura de 1280×800
 - [ ] Las cinco justificaciones de permiso pegadas
 - [ ] Visibilidad en **No listada**
-- [ ] **Después de aprobar:** copiar el ID nuevo que asigna la Store y agregar
-      `https://<ID-NUEVO>.chromiumapp.org/` a los URIs de redireccionamiento en
-      Cloud Console, **sin borrar el de desarrollo**, para que sigan funcionando
-      las dos versiones
+- [x] **ID asignado por la Store:** `kpefiblmcpjjmgiimkkenbcpdbhokelj`
+- [ ] Agregar `https://kpefiblmcpjjmgiimkkenbcpdbhokelj.chromiumapp.org/` a los
+      URIs de redireccionamiento en Cloud Console, **sin borrar el de
+      desarrollo** (`edpkpneffimafpglmceadcnkanpogohp`), para que sigan
+      funcionando las dos versiones
