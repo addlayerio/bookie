@@ -310,10 +310,27 @@ class App {
     },
 
     deleteBookmark: (id) => {
-      // Sin confirmación: borrar un bookmark es barato y confirmar cada uno
-      // vuelve la limpieza insoportable.
-      // TODO(undo): con un op kind 'undel' esto pasa a ser reversible.
-      void this.push((m) => m.deleteBookmark(id)).then(() => this.render());
+      void (async () => {
+        const bm = this.store.getState().bms[id];
+        if (!bm) return;
+
+        // Se confirma aunque sea un solo bookmark: el botón de borrar vive al
+        // lado del de editar, aparece al pasar el mouse por encima de la fila, y
+        // no hay forma de deshacer. Un click de más es pérdida permanente.
+        //
+        // TODO(undo): con un op kind 'undel' esto pasa a ser reversible, y ahí
+        // sí conviene sacar el diálogo y ofrecer deshacer.
+        const ok = await confirmDialog({
+          title: 'Eliminar bookmark',
+          message: `Se eliminará "${bm.title || bm.url}".`,
+          confirmLabel: 'Eliminar',
+          danger: true,
+        });
+        if (!ok) return;
+
+        await this.push((m) => m.deleteBookmark(id));
+        this.render();
+      })();
     },
 
     rescueOrphans: (boardId) => {
