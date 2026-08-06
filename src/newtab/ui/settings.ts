@@ -16,6 +16,7 @@ const LABELS: Record<SyncStatus['state'], { text: string; tone: string }> = {
   'not-configured': { text: 'Sincronizar con Drive', tone: 'warn' },
   unavailable: { text: 'Sincronización no disponible', tone: 'off' },
   disconnected: { text: 'Sincronizar con Drive', tone: 'off' },
+  expired: { text: 'Reconectar con Drive', tone: 'warn' },
   idle: { text: 'Sincronizado', tone: 'ok' },
   syncing: { text: 'Sincronizando…', tone: 'busy' },
   error: { text: 'Error al sincronizar', tone: 'bad' },
@@ -26,6 +27,7 @@ const HEADLINES: Record<SyncStatus['state'], string> = {
   'not-configured': 'Falta un paso para activar la sincronización',
   unavailable: 'La sincronización no está disponible acá',
   disconnected: 'Tus bookmarks están solo en esta computadora',
+  expired: 'La sesión con Google caducó',
   idle: 'Tus bookmarks se guardan en Google Drive',
   syncing: 'Sincronizando con Google Drive…',
   error: 'No se pudo sincronizar',
@@ -84,6 +86,7 @@ export function openSettings(ctx: SettingsContext): void {
     body.append(header(status), devicesSection(ctx, status));
 
     if (status.state === 'not-configured') body.append(setupBlock());
+    if (status.state === 'expired') body.append(expiredNote());
     if (status.lastError) {
       body.append(errorBlock(status.lastError));
       // El mismatch se resuelve comparando un string: se muestra el string.
@@ -207,6 +210,33 @@ function privacyNote(): HTMLElement {
  * Se arma nodo por nodo con `textContent`: nunca `innerHTML`, porque el texto
  * viene de una respuesta remota.
  */
+/**
+ * Explica la caducidad y, sobre todo, que no se perdió nada.
+ *
+ * Sin esto la reconexión periódica parece que la extensión se olvida sola, y
+ * deja la duda de si los cambios hechos mientras tanto sobrevivieron. Sí
+ * sobreviven: quedan en el log local y suben enteros al reconectar.
+ */
+function expiredNote(): HTMLElement {
+  const box = document.createElement('div');
+
+  const what = document.createElement('p');
+  what.className = 'settings-sub';
+  what.textContent =
+    'Google entrega permisos que vencen a las pocas horas y hay que renovarlos. ' +
+    'La renovación automática no pudo completarse, así que hace falta autorizar ' +
+    'de nuevo con un click.';
+
+  const safe = document.createElement('p');
+  safe.className = 'settings-sub';
+  safe.textContent =
+    'No se perdió nada: lo que hiciste mientras tanto está guardado en esta ' +
+    'computadora y se sube completo al reconectar.';
+
+  box.append(what, safe);
+  return box;
+}
+
 function errorBlock(message: string): HTMLElement {
   const box = document.createElement('p');
   box.className = 'settings-error';
@@ -332,9 +362,13 @@ function actions(ctx: SettingsContext, status: SyncStatus, close: () => void): H
         status.state === 'syncing',
       ),
     );
-  } else if (status.state === 'disconnected') {
+  } else if (status.state === 'disconnected' || status.state === 'expired') {
     footer.append(
-      button('Conectar con Google', 'btn btn--primary', () => void ctx.manager.connect()),
+      button(
+        status.state === 'expired' ? 'Reconectar con Google' : 'Conectar con Google',
+        'btn btn--primary',
+        () => void ctx.manager.connect(),
+      ),
     );
   }
 

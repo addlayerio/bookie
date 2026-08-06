@@ -40,6 +40,30 @@ interface StoredToken {
   expiresAt: number;
 }
 
+const EVER_CONNECTED_KEY = 'bookie:everConnected';
+
+/**
+ * Motivo del último fallo de renovación silenciosa.
+ *
+ * Existe porque una renovación silenciosa que falla NO es una excepción: es un
+ * camino esperado y se resuelve devolviendo `null`. Pero sin registrar el
+ * porqué, la interfaz solo puede decir "desconectado", que es indistinguible de
+ * no haber conectado nunca — y deja al usuario sin nada que hacer más que
+ * reconectar a ciegas cada vez.
+ */
+let lastSilentFailure: string | null = null;
+
+export function lastAuthFailure(): string | null {
+  return lastSilentFailure;
+}
+
+/** ¿El usuario autorizó alguna vez en esta máquina? Distingue "expiró" de "nunca conectó". */
+export async function hasEverConnected(): Promise<boolean> {
+  if (typeof chrome === 'undefined' || !chrome.storage?.local) return false;
+  const data = await chrome.storage.local.get(EVER_CONNECTED_KEY);
+  return data[EVER_CONNECTED_KEY] === true;
+}
+
 function identity(): typeof chrome.identity | null {
   return typeof chrome !== 'undefined' && chrome.identity ? chrome.identity : null;
 }
@@ -197,26 +221,37 @@ async function runFlow(cfg: OAuthConfig, silent: boolean): Promise<StoredToken |
   // Cloud Console es la única forma de resolverlo.
   if (!silent) console.info('[bookie] autorización →', url);
 
-  const redirect = await new Promise<string | null>((resolve) => {
-    api.launchWebAuthFlow({ url, interactive: !silent }, (result) => {
-      // En modo silencioso, "hace falta interacción" es un estado normal y no
-      // un error: significa que todavía no autorizó o que la sesión caducó.
-      void chrome.runtime.lastError;
-      resolve(result ?? null);
-    });
-  });
+  const outcome = await new Promise<{ redirect: string | null; lastError: string | null }>(
+    (resolve) => {
+      api.launchWebAuthFlow({ url, interactive: !silent }, (result) => {
+        // En modo silencioso, "hace falta interacción" es un camino esperado y
+        // no una excepción. Pero el motivo hay que GUARDARLO: sin él la
+        // interfaz solo puede decir "desconectado" y nadie sabe por qué.
+        resolve({ redirect: result ?? null, lastError: chrome.runtime.lastError?.message ?? null });
+      });
+    },
+  );
 
-  if (!redirect) {
-    if (silent) return null;
-    throw new AuthError('No se completó la autorización', 'denied');
+  if (!outcome.redirect) {
+    const reason = outcome.lastError ?? 'Chrome no devolvió una respuesta';
+    if (silent) {
+      lastSilentFailure = reason;
+      console.info('[bookie] renovación silenciosa falló:', reason);
+      return null;
+    }
+    throw new AuthError(`No se completó la autorización: ${reason}`, 'denied');
   }
 
-  const parsed = parseRedirect(redirect, state);
+  const parsed = parseRedirect(outcome.redirect, state);
   if (!parsed.token) {
-    if (silent) return null;
     // Se propaga el motivo de Google, no un mensaje genérico: es la diferencia
     // entre saber qué arreglar y probar a ciegas.
     const detail = parsed.hint ?? `Google rechazó la autorización (${parsed.error}).`;
+    if (silent) {
+      lastSilentFailure = detail;
+      console.info('[bookie] renovación silenciosa rechazada:', parsed.error, detail);
+      return null;
+    }
     throw new AuthError(detail, 'denied');
   }
 
@@ -225,6 +260,10 @@ async function runFlow(cfg: OAuthConfig, silent: boolean): Promise<StoredToken |
     expiresAt: Date.now() + parsed.token.expiresIn * 1000,
   };
   await writeStored(token);
+  lastSilentFailure = null;
+  if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+    await chrome.storage.local.set({ [EVER_CONNECTED_KEY]: true });
+  }
   return token;
 }
 
@@ -245,6 +284,10 @@ export async function getToken(interactive: boolean): Promise<string | null> {
   const stored = await readStored();
   if (stored && stored.expiresAt - EXPIRY_MARGIN_MS > Date.now()) return stored.accessToken;
 
+  // El token guardado ya no sirve. Se descarta antes de intentar renovarlo, para
+  // no dejar uno vencido dando vueltas si la renovación falla.
+  if (stored) await writeStored(null);
+
   const silent = await runFlow(cfg, true);
   if (silent) return silent.accessToken;
   if (!interactive) return null;
@@ -262,6 +305,10 @@ export async function invalidateToken(): Promise<void> {
 export async function disconnect(): Promise<void> {
   const stored = await readStored();
   await writeStored(null);
+  lastSilentFailure = null;
+  if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+    await chrome.storage.local.remove(EVER_CONNECTED_KEY);
+  }
   if (!stored) return;
   await fetch(`${REVOKE_ENDPOINT}?token=${encodeURIComponent(stored.accessToken)}`, {
     method: 'POST',

@@ -394,6 +394,35 @@ describe('pantalla de sincronización', () => {
     expect(box.textContent).toContain('<img src=x onerror=alert(1)>');
   });
 
+  it('distingue sesión caducada de nunca haber conectado', () => {
+    // Son situaciones distintas y necesitan mensajes distintos: una pide
+    // configurar, la otra solo volver a autorizar. Mostrar "Sin conectar" en
+    // ambas hacía parecer que la extensión se olvida sola.
+    const caducada = open({ state: 'expired' });
+    expect(caducada.querySelector('.settings-headline')!.textContent).toBe(
+      'La sesión con Google caducó',
+    );
+    // Lo más importante del mensaje: que no se perdió nada.
+    expect(caducada.textContent).toMatch(/No se perdió nada/);
+    expect(caducada.querySelector('.btn--primary')!.textContent).toBe('Reconectar con Google');
+    (caducada as HTMLDialogElement).close('');
+
+    const nunca = open({ state: 'disconnected' });
+    expect(nunca.querySelector('.settings-headline')!.textContent).toBe(
+      'Tus bookmarks están solo en esta computadora',
+    );
+    expect(nunca.textContent).not.toMatch(/caducó/);
+    expect(nunca.querySelector('.btn--primary')!.textContent).toBe('Conectar con Google');
+  });
+
+  it('al caducar muestra el motivo que devolvió Google, no un mensaje vacío', () => {
+    const dlg = open({
+      state: 'expired',
+      lastError: 'La solicitud de autorización falló: interaction_required',
+    });
+    expect(dlg.querySelector('.settings-error')!.textContent).toContain('interaction_required');
+  });
+
   it('el titular dice qué pasa, sin jerga de estados', () => {
     expect(open({ state: 'idle' }).querySelector('.settings-headline')!.textContent).toBe(
       'Tus bookmarks se guardan en Google Drive',
