@@ -9,10 +9,22 @@ import { buildAuthUrl, parseRedirect } from '../src/sync/auth';
  * Depurar eso a ojo cuesta horas; estas aserciones cuestan milisegundos.
  */
 
+/**
+ * Valores de ejemplo, sin relación con la configuración real.
+ *
+ * El `clientId` y el `redirectUri` son entradas cualquiera: lo que se prueba es
+ * que `buildAuthUrl` las coloque en el parámetro correcto y bien escapadas, no
+ * que valgan algo en particular. En runtime el redirect ni siquiera sale de un
+ * archivo — lo arma `chrome.identity.getRedirectURL()` con el ID de la
+ * extensión que esté corriendo.
+ *
+ * Van deliberadamente falsos para que nadie los confunda con configuración que
+ * haya que mantener sincronizada con Cloud Console.
+ */
 const BASE = {
-  clientId: '123-abc.apps.googleusercontent.com',
+  clientId: 'id-de-cliente-de-ejemplo.apps.googleusercontent.com',
   scopes: ['https://www.googleapis.com/auth/drive.appdata'],
-  redirectUri: 'https://edpkpneffimafpglmceadcnkanpogohp.chromiumapp.org/',
+  redirectUri: 'https://ejemplo-de-test.chromiumapp.org/',
   state: 'deadbeef',
   silent: false,
 };
