@@ -30,10 +30,14 @@ if (!existsSync(manifestPath)) {
 
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
 
-if (manifest.oauth2?.client_id?.startsWith('REEMPLAZAR')) {
-  console.error('El manifest todavía tiene el client_id de plantilla. Configurá OAuth antes de publicar.');
-  process.exit(1);
-}
+/*
+ * Sin cliente de tipo "Extensión de Chrome" el paquete es publicable igual: cae
+ * al flujo web de respaldo, que funciona. Pero ese camino entrega un token de
+ * una hora que hay que renovar a mano, y esa renovación es la que produce las
+ * desconexiones espontáneas. Así que se avisa, no se bloquea.
+ */
+const missingManagedAuth = !manifest.oauth2?.client_id
+  || manifest.oauth2.client_id.startsWith('REEMPLAZAR');
 
 rmSync(stage, { recursive: true, force: true });
 cpSync(dist, stage, { recursive: true });
@@ -48,4 +52,12 @@ rmSync(stage, { recursive: true, force: true });
 
 console.log(`Listo: bookie-${manifest.version}.zip`);
 console.log(key ? '  · se quitó el campo "key" (la Store asigna el ID)' : '  · el manifest no tenía "key"');
-console.log('  · después de subirlo, actualizá el redirect URI en Cloud Console con el ID nuevo');
+
+if (missingManagedAuth) {
+  console.log('');
+  console.log('  AVISO: sin cliente OAuth de tipo "Extensión de Chrome" en oauth2.client_id.');
+  console.log('  El paquete funciona igual, por el flujo web de respaldo, pero ese camino');
+  console.log('  usa tokens de una hora que hay que renovar a mano — es el que produce las');
+  console.log('  desconexiones cada tanto. Para que Chrome administre el token, creá el');
+  console.log('  cliente con el ID del item publicado y pegá su client_id en el manifest.');
+}

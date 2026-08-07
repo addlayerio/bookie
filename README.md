@@ -63,7 +63,32 @@ edpkpneffimafpglmceadcnkanpogohp
 7. `npm run build` y recargá la extensión
 8. Click en el indicador de sync del sidebar → **Conectar con Google**
 
-### Por qué "Aplicación web" y no "Extensión de Chrome"
+### Dos caminos de autenticación
+
+La extensión intenta dos mecanismos, en este orden:
+
+**1. `chrome.identity.getAuthToken`** — el bueno. **Chrome administra el token**:
+lo cachea y lo renueva contra la cuenta con la que está logueado el navegador,
+sin que pase por código nuestro. Necesita un cliente OAuth de tipo **"Extensión
+de Chrome"** atado al ID del item **publicado** (`kpefiblmcpjjmgiimkkenbcpdbhokelj`),
+y su client_id va en `oauth2.client_id` del manifest, porque `getAuthToken` lo lee
+de ahí y no acepta que se le pase por parámetro.
+
+**2. `chrome.identity.launchWebAuthFlow`** — el respaldo, para la versión cargada
+sin empaquetar, cuyo ID no coincide con el item publicado. Usa el cliente
+"Aplicación web" definido en [oauth-config.ts](src/sync/oauth-config.ts).
+
+**Por qué el orden importa.** El camino 2 usa flujo implícito, que entrega un
+token de **una hora sin refresh token**: hay que renovarlo a mano con
+`prompt=none`, y esa renovación falla cada tanto —si la sesión de Google necesita
+revalidarse, o si hay varias cuentas y ninguna pista de cuál usar—. Ese era el
+origen de las desconexiones espontáneas: **el mecanismo, no el permiso**. El
+camino 1 lo elimina de raíz.
+
+Mientras `oauth2.client_id` tenga el placeholder, el código lo rechaza y usa el
+respaldo. La extensión funciona igual; solo se sigue arrastrando la caducidad.
+
+### Por qué el respaldo es "Aplicación web" y no "Extensión de Chrome"
 
 El tipo "Extensión de Chrome" va de la mano de `chrome.identity.getAuthToken`, y
 hoy Google asume que ese ID corresponde a un item **publicado en la Chrome Web

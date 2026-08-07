@@ -1,23 +1,29 @@
 /**
- * Autenticación con Google vía `chrome.identity.launchWebAuthFlow`.
+ * Autenticación con Google. Dos caminos, en orden de preferencia.
  *
- * Se abandonó `getAuthToken` porque su cliente OAuth es de tipo "Extensión de
- * Chrome", y hoy Google asume que ese ID corresponde a un item PUBLICADO en la
- * Chrome Web Store. Con una extensión cargada como unpacked no puede validarlo
- * y rechaza el pedido con `400 invalid_request`, sin ajuste de configuración
- * que lo arregle.
+ * 1. `chrome.identity.getAuthToken` — el bueno. Chrome administra el token:
+ *    lo cachea, lo renueva contra la cuenta con la que está logueado el
+ *    navegador, y nada de eso pasa por código nuestro. Requiere un cliente
+ *    OAuth de tipo "Extensión de Chrome" atado al ID del item PUBLICADO en la
+ *    Web Store; con una extensión sin publicar devuelve `400 invalid_request`.
  *
- * `launchWebAuthFlow` usa un cliente de tipo "Aplicación web" con redirect a
- * `https://<extension-id>.chromiumapp.org/`, que no exige publicación. De paso
- * deja de ser específico de Google (habilita OneDrive) y funciona en Edge y
- * Firefox, no solo en Chrome.
+ * 2. `chrome.identity.launchWebAuthFlow` — el respaldo, para la versión cargada
+ *    sin empaquetar, cuyo ID no coincide con el item publicado. Usa un cliente
+ *    "Aplicación web" con redirect a `chromiumapp.org`, que no exige publicación.
  *
- * FLUJO IMPLÍCITO (`response_type=token`), no código + PKCE: canjear un código
- * con un cliente web exige `client_secret`, y un secreto dentro de una
- * extensión no es un secreto — cualquiera abre el bundle y lo lee. El costo es
- * que el token dura una hora; se renueva solo, en silencio, con `prompt=none`
- * mientras la sesión de Google siga viva.
+ * POR QUÉ EL ORDEN IMPORTA. El camino 2 usa flujo implícito
+ * (`response_type=token`) en vez de código + PKCE, porque canjear un código con
+ * un cliente web exige `client_secret` y un secreto dentro de una extensión no
+ * es un secreto: cualquiera abre el bundle y lo lee. La consecuencia es que el
+ * token dura una hora y no hay refresh token, así que hay que renovarlo a mano
+ * con `prompt=none` — y esa renovación es frágil: falla si la sesión de Google
+ * necesita revalidarse o si hay varias cuentas y ninguna pista de cuál usar.
+ *
+ * Ese era el origen de las desconexiones espontáneas: el mecanismo, no el
+ * permiso. El camino 1 lo elimina de raíz.
  */
+
+import { SCOPES, WEB_CLIENT_ID } from './oauth-config';
 
 const AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
 const REVOKE_ENDPOINT = 'https://oauth2.googleapis.com/revoke';
@@ -77,21 +83,27 @@ interface OAuthConfig {
   scopes: string[];
 }
 
-function config(): OAuthConfig | null {
+function isUsableClientId(id: string): boolean {
+  return id.endsWith('.apps.googleusercontent.com') && !id.startsWith('REEMPLAZAR');
+}
+
+/** Config del camino de respaldo (cliente "Aplicación web"). */
+function webConfig(): OAuthConfig | null {
+  if (typeof chrome === 'undefined') return null;
+  if (!isUsableClientId(WEB_CLIENT_ID)) return null;
+  return { clientId: WEB_CLIENT_ID, scopes: SCOPES };
+}
+
+/** ¿El manifest tiene un cliente de tipo "Extensión de Chrome" para `getAuthToken`? */
+function manifestClientId(): string | null {
   if (typeof chrome === 'undefined' || !chrome.runtime?.getManifest) return null;
-  const manifest = chrome.runtime.getManifest() as {
-    oauth2?: { client_id?: string; scopes?: string[] };
-  };
-  const clientId = manifest.oauth2?.client_id ?? '';
-  const scopes = manifest.oauth2?.scopes ?? [];
-  if (!clientId.endsWith('.apps.googleusercontent.com') || clientId.startsWith('REEMPLAZAR')) {
-    return null;
-  }
-  return { clientId, scopes };
+  const manifest = chrome.runtime.getManifest() as { oauth2?: { client_id?: string } };
+  const id = manifest.oauth2?.client_id ?? '';
+  return isUsableClientId(id) ? id : null;
 }
 
 export function isConfigured(): boolean {
-  return config() !== null;
+  return manifestClientId() !== null || webConfig() !== null;
 }
 
 /** `https://<extension-id>.chromiumapp.org/` — lo que se registra en Cloud Console. */
@@ -202,6 +214,67 @@ async function writeStored(token: StoredToken | null): Promise<void> {
   else await chrome.storage.local.remove(TOKEN_STORAGE_KEY);
 }
 
+/**
+ * Camino 1: token administrado por Chrome.
+ *
+ * Devuelve `null` —sin tirar excepción— cuando este camino no está disponible:
+ * sin cliente de Extensión en el manifest, o con un ID que no corresponde al
+ * item publicado (el caso de la versión cargada sin empaquetar). Ahí manda el
+ * respaldo, así que un fallo acá es esperado y no un error que mostrar.
+ */
+async function chromeManagedToken(interactive: boolean): Promise<string | null> {
+  const api = identity();
+  if (!api?.getAuthToken || !manifestClientId()) return null;
+
+  const token = await new Promise<string | null>((resolve) => {
+    api.getAuthToken({ interactive }, (result: unknown) => {
+      const error = chrome.runtime.lastError;
+      if (error) {
+        // Solo interesa al depurar: en la versión sin empaquetar esto falla
+        // siempre y es correcto que así sea.
+        console.debug('[bookie] getAuthToken no disponible:', error.message);
+        return resolve(null);
+      }
+      resolve(normalizeToken(result));
+    });
+  });
+
+  if (token) {
+    managedTokenInUse = true;
+    lastSilentFailure = null;
+    await markEverConnected();
+  }
+  return token;
+}
+
+/**
+ * Recuerda qué camino entregó el token vigente.
+ *
+ * Hace falta al invalidarlo: descartar un token administrado por Chrome exige
+ * `removeCachedAuthToken`, mientras que el del respaldo se borra del storage.
+ * Limpiar el lugar equivocado deja el token muerto en circulación.
+ */
+let managedTokenInUse = false;
+
+/**
+ * El shape del callback de `getAuthToken` cambió entre versiones de Chrome:
+ * primero un string, después un objeto `{ token, grantedScopes }`. Se aceptan
+ * los dos, porque la extensión corre en cualquiera de las dos.
+ */
+function normalizeToken(result: unknown): string | null {
+  if (typeof result === 'string') return result || null;
+  if (result && typeof result === 'object' && 'token' in result) {
+    const token = (result as { token?: unknown }).token;
+    return typeof token === 'string' ? token : null;
+  }
+  return null;
+}
+
+async function markEverConnected(): Promise<void> {
+  if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
+  await chrome.storage.local.set({ [EVER_CONNECTED_KEY]: true });
+}
+
 /** Corre el flujo y devuelve el token, o null si hacía falta UI y era silencioso. */
 async function runFlow(cfg: OAuthConfig, silent: boolean): Promise<StoredToken | null> {
   const api = identity();
@@ -261,9 +334,8 @@ async function runFlow(cfg: OAuthConfig, silent: boolean): Promise<StoredToken |
   };
   await writeStored(token);
   lastSilentFailure = null;
-  if (typeof chrome !== 'undefined' && chrome.storage?.local) {
-    await chrome.storage.local.set({ [EVER_CONNECTED_KEY]: true });
-  }
+  managedTokenInUse = false;
+  await markEverConnected();
   return token;
 }
 
@@ -275,10 +347,15 @@ async function runFlow(cfg: OAuthConfig, silent: boolean): Promise<StoredToken |
  * lo que permite sincronizar al abrir una pestaña sin molestar a nadie.
  */
 export async function getToken(interactive: boolean): Promise<string | null> {
-  const cfg = config();
+  // Camino 1: que lo maneje Chrome. Si anda, no hay nada que renovar a mano y
+  // el problema de las desconexiones espontáneas desaparece.
+  const managed = await chromeManagedToken(interactive);
+  if (managed) return managed;
+
+  const cfg = webConfig();
   if (!cfg) {
     if (!interactive) return null;
-    throw new AuthError('Falta configurar el client_id de OAuth en el manifest', 'not-configured');
+    throw new AuthError('Falta configurar el client_id de OAuth', 'not-configured');
   }
 
   const stored = await readStored();
@@ -296,21 +373,59 @@ export async function getToken(interactive: boolean): Promise<string | null> {
   return fresh?.accessToken ?? null;
 }
 
-/** Descarta el token guardado. Se llama ante un 401, para forzar renovación. */
+/**
+ * Descarta el token vigente. Se llama ante un 401, para forzar renovación.
+ *
+ * Hay que limpiar el lugar correcto según qué camino lo entregó: el
+ * administrado vive en el caché de Chrome y se saca con `removeCachedAuthToken`;
+ * el del respaldo, en el storage local. Chrome sigue entregando un token
+ * cacheado aunque el servidor ya lo haya rechazado, así que borrar el lugar
+ * equivocado deja la sincronización rota hasta reiniciar el navegador.
+ */
 export async function invalidateToken(): Promise<void> {
+  const api = identity();
+  if (managedTokenInUse && api?.removeCachedAuthToken) {
+    const token = await currentManagedToken();
+    if (token) {
+      await new Promise<void>((resolve) => api.removeCachedAuthToken({ token }, () => resolve()));
+    }
+    managedTokenInUse = false;
+  }
   await writeStored(null);
 }
 
 /** Desconecta la cuenta: borra el token local y lo revoca en Google. */
 export async function disconnect(): Promise<void> {
   const stored = await readStored();
+
+  // Se pide el token administrado ANTES de limpiar nada: es el único momento en
+  // que se lo puede obtener para revocarlo. Sin esto, desconectar borraría lo
+  // local pero dejaría el permiso vivo en la cuenta de Google.
+  const managed = await currentManagedToken();
+
+  await invalidateToken();
   await writeStored(null);
   lastSilentFailure = null;
   if (typeof chrome !== 'undefined' && chrome.storage?.local) {
     await chrome.storage.local.remove(EVER_CONNECTED_KEY);
   }
-  if (!stored) return;
-  await fetch(`${REVOKE_ENDPOINT}?token=${encodeURIComponent(stored.accessToken)}`, {
-    method: 'POST',
-  }).catch(() => undefined);
+
+  for (const token of [managed, stored?.accessToken]) {
+    if (!token) continue;
+    await fetch(`${REVOKE_ENDPOINT}?token=${encodeURIComponent(token)}`, {
+      method: 'POST',
+    }).catch(() => undefined);
+  }
+}
+
+/** Token administrado vigente, sin pedir interacción. `null` si no hay. */
+async function currentManagedToken(): Promise<string | null> {
+  const api = identity();
+  if (!api?.getAuthToken || !manifestClientId()) return null;
+  return new Promise((resolve) => {
+    api.getAuthToken({ interactive: false }, (result: unknown) => {
+      void chrome.runtime.lastError;
+      resolve(normalizeToken(result));
+    });
+  });
 }

@@ -29,7 +29,7 @@
     "https://oauth2.googleapis.com/"
   ],
   "oauth2": {
-    "client_id": "694356326778-udtavnkapscdjl7suchnvlo97r8rnfk4.apps.googleusercontent.com",
+    "client_id": "REEMPLAZAR-con-el-client-id-de-tipo-extension.apps.googleusercontent.com",
     "scopes": [
       "https://www.googleapis.com/auth/drive.appdata"
     ]
