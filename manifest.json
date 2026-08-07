@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Bookie",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Reemplaza la pestaña nueva por un tablero de marcadores en categorías, con sincronización opcional a tu Google Drive.",
   "minimum_chrome_version": "114",
   "icons": {
@@ -29,7 +29,7 @@
     "https://oauth2.googleapis.com/"
   ],
   "oauth2": {
-    "client_id": "REEMPLAZAR-con-el-client-id-de-tipo-extension.apps.googleusercontent.com",
+    "client_id": "694356326778-uua1mlh9ekl3jn36sfl591vmck53ma7c.apps.googleusercontent.com",
     "scopes": [
       "https://www.googleapis.com/auth/drive.appdata"
     ]
