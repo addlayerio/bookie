@@ -78,7 +78,14 @@ body.is-dragging {
 
 .app {
   display: flex;
+  /*
+   * `dvh` descuenta la interfaz que el navegador superpone —en Brave, la barra
+   * inferior que avisa que una extensión controla la pestaña nueva—, mientras
+   * que `vh` la ignora y deja una barra de scroll fantasma de esa altura.
+   * El `vh` queda primero como respaldo para navegadores sin soporte.
+   */
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 /* ---------- Sidebar ---------- */
@@ -88,6 +95,7 @@ body.is-dragging {
   top: 0;
   align-self: flex-start;
   height: 100vh;
+  height: 100dvh;
   width: var(--sidebar-w);
   flex: 0 0 var(--sidebar-w);
   background: var(--sidebar-bg);
