@@ -16,6 +16,19 @@ import type { Bookmark, Category, State } from '../../core/types';
 import { makeEditable } from './inline';
 import { openMenu } from './menu';
 
+/**
+ * Tipos de panel que ofrece el diálogo de creación.
+ *
+ * Vive acá y no dentro del controlador para que haya UNA sola lista: si el
+ * diálogo ofreciera un tipo que el render no conoce, se crearía un panel que no
+ * muestra nada y nadie se enteraría hasta usarlo.
+ */
+export const PANEL_TYPES = [
+  { value: 'normal', label: 'Los bookmarks que yo le agregue' },
+  { value: 'recent', label: 'Últimos usados (se llena solo)' },
+  { value: 'frequent', label: 'Más usados (se llena solo)' },
+] as const;
+
 /** Paleta de acentos de categoría. Los valores viven en styles.css. */
 export const CATEGORY_COLORS = ['blue', 'green', 'amber', 'red', 'purple', 'teal', 'pink', 'slate'] as const;
 
@@ -410,7 +423,7 @@ export function renderBoard(
       column.append(categoryPanel(state, cat, actions));
     }
 
-    const add = el('button', 'column-add', '+ Crear categoría');
+    const add = el('button', 'column-add', '+ Crear panel');
     add.type = 'button';
     add.dataset.noDrag = '';
     add.addEventListener('click', () => actions.addCategory(activeBoardId, index));

@@ -9,6 +9,7 @@ import { enableDragAndDrop, type DropResult } from './ui/dnd';
 import { closeMenu } from './ui/menu';
 import { defaultDeviceName, openSettings, renderSyncBadge } from './ui/settings';
 import {
+  PANEL_TYPES,
   parseColumnDropId,
   renderBoard,
   renderBoardList,
@@ -310,11 +311,7 @@ class App {
               label: 'Contenido',
               type: 'select',
               value: 'normal',
-              options: [
-                { value: 'normal', label: 'Los bookmarks que yo le agregue' },
-                { value: 'recent', label: 'Últimos usados (se llena solo)' },
-                { value: 'frequent', label: 'Más usados (se llena solo)' },
-              ],
+              options: [...PANEL_TYPES],
             },
           ],
           submitLabel: 'Crear',

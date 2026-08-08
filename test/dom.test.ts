@@ -2,7 +2,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { confirmDialog, formDialog } from '../src/newtab/ui/dialog';
 import { defaultDeviceName, openSettings } from '../src/newtab/ui/settings';
-import { columnDropId, parseColumnDropId, renderBoard } from '../src/newtab/ui/view';
+import { columnDropId, PANEL_TYPES, parseColumnDropId, renderBoard } from '../src/newtab/ui/view';
 import type { Actions } from '../src/newtab/ui/view';
 import type { SyncManager, SyncStatus } from '../src/sync/manager';
 import { Device } from './device';
@@ -109,6 +109,44 @@ describe('diálogos: Enter confirma, no cancela', () => {
     document.querySelector('dialog')!.close('');
     await pending;
     expect(document.querySelector('dialog')).toBeNull();
+  });
+});
+
+describe('diálogo de crear panel', () => {
+  it('ofrece los tres tipos de panel', () => {
+    // El usuario no encontraba "más usados": está dentro de este diálogo, así
+    // que conviene fijar que realmente aparezca y no confiar en que compila.
+    void formDialog({
+      title: 'Nuevo panel',
+      fields: [
+        { name: 'title', label: 'Nombre' },
+        { name: 'kind', label: 'Contenido', type: 'select', value: 'normal', options: [...PANEL_TYPES] },
+      ],
+    });
+
+    const select = document.querySelector<HTMLSelectElement>('dialog select[name="kind"]')!;
+    expect([...select.options].map((o) => o.value)).toEqual(['normal', 'recent', 'frequent']);
+    expect([...select.options].map((o) => o.textContent)).toEqual(
+      PANEL_TYPES.map((t) => t.label),
+    );
+    expect(select.value).toBe('normal');
+  });
+
+  it('el tipo elegido llega en los datos del formulario', () => {
+    const pending = formDialog({
+      title: 'Nuevo panel',
+      fields: [
+        { name: 'title', label: 'Nombre' },
+        { name: 'kind', label: 'Contenido', type: 'select', value: 'normal', options: [...PANEL_TYPES] },
+      ],
+    });
+
+    const dlg = document.querySelector('dialog')!;
+    dlg.querySelector('input')!.value = 'Lo que más uso';
+    dlg.querySelector<HTMLSelectElement>('select')!.value = 'frequent';
+    dlg.close('ok');
+
+    return expect(pending).resolves.toEqual({ title: 'Lo que más uso', kind: 'frequent' });
   });
 });
 
