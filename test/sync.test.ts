@@ -189,8 +189,10 @@ describe('sync contra Drive', () => {
     const origen = new Device('cccc');
     const board = origen.do((m, s) => m.addBoard(s, 'B'));
     const cat = origen.tick(10).do((m, s) => m.addCategory(s, board.eid, 'C'));
-    origen.tick(10).do((m, s) => m.addBookmark(s, cat.eid, 'https://x.dev', 'X'));
+    const bm = origen.tick(10).do((m, s) => m.addBookmark(s, cat.eid, 'https://x.dev', 'X'));
     origen.tick(10).do((m) => m.nameDevice('cccc', 'Máquina'));
+    origen.tick(10).do((m, s) => m.addShortcut(s, 'https://acceso.dev', 'Acceso'));
+    origen.tick(10).do((m) => m.recordUsage(bm.eid, 'cccc', 3, 1_700_000_000_000));
 
     drive.seedLegacyFile('bookie-ops-cccc.jsonl', serializeOps(origen.ops));
     const destino = new FakeStore(new Device('dddd'));

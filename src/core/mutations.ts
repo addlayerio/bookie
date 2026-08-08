@@ -1,7 +1,7 @@
 import { Clock, opId } from './clock';
 import { keyAtEnd, keyAtIndex } from './order';
-import { bookmarksOf, boards, categoriesInColumn } from './selectors';
-import type { DelOp, EntityKind, Fields, SetOp, State } from './types';
+import { bookmarksOf, boards, categoriesInColumn, shortcuts } from './selectors';
+import { usageId, type CategoryKind, type DelOp, type EntityKind, type Fields, type SetOp, type State } from './types';
 
 /**
  * Fábrica de ops. Es pura: no toca IndexedDB ni la red, solo devuelve la op
@@ -57,6 +57,7 @@ export class Mutations {
     title: string,
     color: string | null = null,
     column = 0,
+    kind: CategoryKind = 'normal',
   ): SetOp {
     const ts = this.clock.now();
     const eid = this.newEntityId('cat', ts);
@@ -65,6 +66,7 @@ export class Mutations {
       title,
       color,
       column,
+      kind,
       order: keyAtEnd(categoriesInColumn(state, boardId, column)),
     }, ts);
   }
@@ -138,5 +140,46 @@ export class Mutations {
    */
   nameDevice(deviceId: string, name: string): SetOp {
     return this.set('dev', deviceId, { name });
+  }
+
+  // --- Accesos directos ---
+
+  addShortcut(state: State, url: string, title: string): SetOp {
+    const ts = this.clock.now();
+    const eid = this.newEntityId('sc', ts);
+    return this.set('sc', eid, { url, title, order: keyAtEnd(shortcuts(state)) }, ts);
+  }
+
+  updateShortcut(eid: string, fields: Pick<Fields, 'title' | 'url'>): SetOp {
+    return this.set('sc', eid, fields);
+  }
+
+  moveShortcut(state: State, eid: string, index: number): SetOp {
+    return this.set('sc', eid, { order: keyAtIndex(shortcuts(state), index, eid) });
+  }
+
+  deleteShortcut(eid: string): DelOp {
+    return this.del('sc', eid);
+  }
+
+  // --- Estadísticas de uso ---
+
+  /**
+   * Vuelca el contador acumulado de un bookmark en esta máquina.
+   *
+   * Lleva el TOTAL, no un incremento: la op es declarativa, así que volcarla
+   * dos veces o recibirla fuera de orden da el mismo resultado. Un incremento
+   * ("sumá 1") no tendría esa propiedad y un reintento inflaría la cuenta.
+   *
+   * El id combina bookmark y máquina, de modo que cada una escribe solo lo
+   * suyo y los totales se suman al leer, sin conflicto posible.
+   */
+  recordUsage(bookmarkId: string, deviceId: string, n: number, last: number): SetOp {
+    return this.set('use', usageId(bookmarkId, deviceId), { n, last });
+  }
+
+  /** Borra las estadísticas de un bookmark en esta máquina. */
+  clearUsage(bookmarkId: string, deviceId: string): DelOp {
+    return this.del('use', usageId(bookmarkId, deviceId));
   }
 }

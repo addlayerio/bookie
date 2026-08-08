@@ -182,14 +182,36 @@ body.is-dragging {
 
 /* ---------- Indicador de sincronización ---------- */
 
+.sidebar-foot {
+  display: flex;
+  align-items: stretch;
+  margin-top: auto;
+  border-top: 1px solid rgb(255 255 255 / 0.07);
+}
+
+.sidebar-gear {
+  flex: 0 0 auto;
+  padding: 0 16px;
+  border: 0;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.sidebar-gear:hover {
+  background: var(--sidebar-hover);
+  color: var(--text);
+}
+
 .sync-badge {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: auto;
-  padding: 11px 18px;
+  flex: 1;
+  min-width: 0;
+  padding: 11px 8px 11px 18px;
   border: 0;
-  border-top: 1px solid rgb(255 255 255 / 0.07);
   background: transparent;
   color: var(--text-faint);
   font: inherit;
@@ -267,6 +289,105 @@ body.is-dragging {
 
 .search:focus {
   outline: none;
+}
+
+/* ---------- Accesos directos ---------- */
+
+.shortcuts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.shortcuts::-webkit-scrollbar {
+  display: none;
+}
+
+.shortcut {
+  position: relative;
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+  border-radius: 6px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+}
+
+.shortcut:hover {
+  background: var(--panel-hover);
+}
+
+.shortcut-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+/* Mismo mecanismo que en las filas: monograma debajo, favicon encima. */
+.shortcut-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  background: hsl(var(--monogram-hue, 210) 42% 42%);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+}
+
+.shortcut-icon {
+  position: absolute;
+  inset: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+}
+
+.shortcut-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--danger);
+  color: #fff;
+  font-size: 12px;
+  opacity: 0;
+}
+
+.shortcut:hover .shortcut-remove {
+  opacity: 1;
+}
+
+.shortcut-remove:hover {
+  background: var(--danger);
+  color: #fff;
+  filter: brightness(1.15);
+}
+
+.shortcut--add {
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-faint);
+  font: inherit;
+  font-size: 20px;
+  cursor: pointer;
 }
 
 .toolbar {
@@ -931,4 +1052,15 @@ body.is-dragging {
   border-radius: 2px;
   background: var(--accent);
   opacity: 0;
+}
+
+/* Paneles automáticos: el borde punteado avisa que el contenido no se edita. */
+.panel[data-kind='recent'] .panel-head,
+.panel[data-kind='frequent'] .panel-head {
+  border-bottom: 1px dashed var(--border);
+}
+
+.panel[data-kind='recent'] .bm,
+.panel[data-kind='frequent'] .bm {
+  cursor: default;
 }

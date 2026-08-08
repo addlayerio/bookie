@@ -299,6 +299,8 @@ describe('pantalla de sincronización', () => {
       deviceId: 'a1b2c3',
       deviceName: (id) => names[id] ?? null,
       renameDevice: () => {},
+      usageCount: 0,
+      clearUsage: () => {},
     });
     return document.querySelector('dialog')!;
   }

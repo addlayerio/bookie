@@ -1,5 +1,13 @@
 import { byOrder } from './order';
-import type { Board, Bookmark, Category, State } from './types';
+import {
+  usageBookmarkId,
+  type Board,
+  type Bookmark,
+  type Category,
+  type CategoryKind,
+  type Shortcut,
+  type State,
+} from './types';
 
 /** Solo entidades vivas (sin lápida). */
 function alive<T extends { deletedAt: number | null }>(items: T[]): T[] {
@@ -79,6 +87,95 @@ export function searchBookmarks(state: State, query: string): Bookmark[] {
         (b.note?.toLowerCase().includes(q) ?? false),
     ),
   );
+}
+
+export function shortcuts(state: State): Shortcut[] {
+  return byOrder(alive(Object.values(state.scs)));
+}
+
+/** Tipo de panel, tolerando categorías creadas antes de que existieran los automáticos. */
+export function categoryKind(cat: Category): CategoryKind {
+  return cat.kind ?? 'normal';
+}
+
+export function isAutoPanel(cat: Category): boolean {
+  return categoryKind(cat) !== 'normal';
+}
+
+interface UsageTotal {
+  bookmark: Bookmark;
+  /** Suma de los contadores de todas las máquinas. */
+  count: number;
+  /** Acceso más reciente entre todas las máquinas. */
+  last: number;
+}
+
+/**
+ * Agrega los registros de uso por bookmark, sumando entre máquinas.
+ *
+ * La suma es la única forma correcta de combinar contadores que viven en
+ * registros separados: cada máquina lleva el suyo y ninguna sabe del resto.
+ * Para la recencia, en cambio, corresponde el máximo — "cuándo lo usé por
+ * última vez" es el más reciente de todos, no la suma de nada.
+ *
+ * Se descartan los registros de bookmarks borrados o inalcanzables: si no, un
+ * panel automático mostraría cosas que ya no existen en ningún tablero.
+ */
+function usageTotals(state: State): UsageTotal[] {
+  const totals = new Map<string, UsageTotal>();
+  const orphans = new Set(orphanBookmarks(state).map((b) => b.id));
+
+  for (const usage of Object.values(state.uses)) {
+    if (usage.deletedAt !== null) continue;
+
+    const bookmarkId = usageBookmarkId(usage.id);
+    if (!bookmarkId) continue;
+
+    const bookmark = state.bms[bookmarkId];
+    if (!bookmark || bookmark.deletedAt !== null || orphans.has(bookmark.id)) continue;
+
+    const entry = totals.get(bookmarkId) ?? { bookmark, count: 0, last: 0 };
+    entry.count += usage.n;
+    entry.last = Math.max(entry.last, usage.last);
+    totals.set(bookmarkId, entry);
+  }
+
+  return [...totals.values()];
+}
+
+const DEFAULT_PANEL_LIMIT = 10;
+
+/** Bookmarks abiertos más recientemente, del último al más viejo. */
+export function recentBookmarks(state: State, limit = DEFAULT_PANEL_LIMIT): Bookmark[] {
+  return usageTotals(state)
+    .filter((entry) => entry.last > 0)
+    .sort((a, b) => b.last - a.last || (a.bookmark.id < b.bookmark.id ? -1 : 1))
+    .slice(0, limit)
+    .map((entry) => entry.bookmark);
+}
+
+/** Bookmarks más abiertos, sumando todas las máquinas. */
+export function frequentBookmarks(state: State, limit = DEFAULT_PANEL_LIMIT): Bookmark[] {
+  return usageTotals(state)
+    .filter((entry) => entry.count > 0)
+    // El desempate por id evita que dos bookmarks con el mismo conteo se
+    // intercambien de lugar entre renders, que se vería como un parpadeo.
+    .sort((a, b) => b.count - a.count || (a.bookmark.id < b.bookmark.id ? -1 : 1))
+    .slice(0, limit)
+    .map((entry) => entry.bookmark);
+}
+
+/** Contenido de un panel: los suyos si es normal, o los automáticos según su tipo. */
+export function panelBookmarks(state: State, cat: Category): Bookmark[] {
+  const limit = cat.limit ?? DEFAULT_PANEL_LIMIT;
+  switch (categoryKind(cat)) {
+    case 'recent':
+      return recentBookmarks(state, limit);
+    case 'frequent':
+      return frequentBookmarks(state, limit);
+    case 'normal':
+      return bookmarksOf(state, cat.id);
+  }
 }
 
 /** Total de entidades vivas. Para mostrar contadores y para decidir compactación. */

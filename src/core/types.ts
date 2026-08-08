@@ -27,7 +27,7 @@
  * compilaba perfecto pero el validador la rechazaba como línea corrupta y sus
  * ops desaparecían en silencio al sincronizar.
  */
-export const ENTITY_KINDS = ['board', 'cat', 'bm', 'dev'] as const;
+export const ENTITY_KINDS = ['board', 'cat', 'bm', 'dev', 'sc', 'use'] as const;
 
 export type EntityKind = (typeof ENTITY_KINDS)[number];
 
@@ -48,11 +48,24 @@ export interface Board extends EntityBase {
   title: string;
 }
 
+/**
+ * Qué muestra un panel.
+ *
+ * `normal` lista los bookmarks que le asignaron; los otros dos se llenan solos
+ * a partir de las estadísticas de uso. Modelarlos como un tipo de categoría —y
+ * no como una sección aparte— les da gratis columnas, orden, color y arrastre.
+ */
+export type CategoryKind = 'normal' | 'recent' | 'frequent';
+
 export interface Category extends EntityBase {
   boardId: string;
   title: string;
   /** Nombre de token de color, no un hex. null = color por defecto. */
   color: string | null;
+  /** Ausente en categorías creadas antes de que existieran los paneles automáticos. */
+  kind?: CategoryKind;
+  /** Cuántos items muestra un panel automático. Ignorado en los normales. */
+  limit?: number;
   /**
    * Columna del board donde vive el panel (0-based).
    *
@@ -92,10 +105,53 @@ export interface DeviceInfo extends EntityBase {
   name: string;
 }
 
-export type Entity = Board | Category | Bookmark | DeviceInfo;
+/** Acceso directo de la barra superior. No pertenece a ninguna categoría. */
+export interface Shortcut extends EntityBase {
+  url: string;
+  title: string;
+}
+
+/**
+ * Estadísticas de uso de un bookmark EN UNA MÁQUINA.
+ *
+ * Su `id` es `<bookmarkId>::<deviceId>`, y cada máquina escribe únicamente los
+ * registros que llevan su propio id. Es el mismo principio que los archivos de
+ * Drive: nadie pisa a nadie, así que no hay conflicto que resolver.
+ *
+ * POR QUÉ UN REGISTRO POR MÁQUINA Y NO UNO SOLO. Un contador compartido con
+ * last-write-wins pierde incrementos: si A lo deja en 10 y B en 12, LWW elige 12
+ * y los de A desaparecen. Separados, el total es la suma y no se pierde nada.
+ *
+ * POR QUÉ NO CRECE EL LOG. El contador se acumula en memoria y se vuelca con
+ * debounce (ver core/usage.ts). Una op lleva el total acumulado, no un
+ * incremento, así que 50 clicks sobre 8 bookmarks generan 8 ops y no 50.
+ * Además, al ser declarativa, volcar dos veces el mismo valor es inofensivo.
+ */
+export interface Usage extends EntityBase {
+  /** Cuántas veces se abrió en esta máquina. */
+  n: number;
+  /** Último acceso en esta máquina. La recencia global es el máximo entre todas. */
+  last: number;
+}
+
+export type Entity = Board | Category | Bookmark | DeviceInfo | Shortcut | Usage;
+
+const USAGE_SEP = '::';
+
+export function usageId(bookmarkId: string, deviceId: string): string {
+  return `${bookmarkId}${USAGE_SEP}${deviceId}`;
+}
+
+/** Bookmark al que pertenece un registro de uso. `null` si el id está mal formado. */
+export function usageBookmarkId(id: string): string | null {
+  const at = id.lastIndexOf(USAGE_SEP);
+  return at > 0 ? id.slice(0, at) : null;
+}
 
 /** Campos que una op puede escribir: todo menos la identidad y la lápida. */
-export type Fields = Partial<Omit<Board & Category & Bookmark & DeviceInfo, 'id' | 'deletedAt'>>;
+export type Fields = Partial<
+  Omit<Board & Category & Bookmark & DeviceInfo & Shortcut & Usage, 'id' | 'deletedAt'>
+>;
 
 interface OpBase {
   /** Identificador único e irrepetible de la op. Clave de idempotencia. */
@@ -130,6 +186,10 @@ export interface State {
   bms: Record<string, Bookmark>;
   /** Nombres de máquina, indexados por `deviceId`. */
   devs: Record<string, DeviceInfo>;
+  /** Accesos directos de la barra superior. */
+  scs: Record<string, Shortcut>;
+  /** Estadísticas de uso, indexadas por `<bookmarkId>::<deviceId>`. */
+  uses: Record<string, Usage>;
   /**
    * Marca de agua: `ts` de la op más alta ya plegada en este estado.
    *
@@ -145,7 +205,7 @@ export interface State {
 }
 
 export function emptyState(): State {
-  return { boards: {}, cats: {}, bms: {}, devs: {}, baseTs: 0 };
+  return { boards: {}, cats: {}, bms: {}, devs: {}, scs: {}, uses: {}, baseTs: 0 };
 }
 
 /**

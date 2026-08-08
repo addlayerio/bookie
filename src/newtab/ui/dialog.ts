@@ -8,8 +8,10 @@ export interface Field {
   label: string;
   value?: string;
   placeholder?: string;
-  type?: 'text' | 'url';
+  type?: 'text' | 'url' | 'select';
   required?: boolean;
+  /** Opciones cuando `type` es 'select'. */
+  options?: { value: string; label: string }[];
 }
 
 /** Confirmación destructiva. Resuelve en `false` si se cancela o se cierra con Esc. */
@@ -80,14 +82,7 @@ export function formDialog(opts: {
     label.className = 'dlg-label';
     label.textContent = field.label;
 
-    const input = document.createElement('input');
-    input.name = field.name;
-    input.type = field.type ?? 'text';
-    input.value = field.value ?? '';
-    input.className = 'dlg-input';
-    if (field.placeholder) input.placeholder = field.placeholder;
-    if (field.required) input.required = true;
-
+    const input = buildControl(field);
     wrap.append(label, input);
     form.append(wrap);
   }
@@ -107,8 +102,9 @@ export function formDialog(opts: {
   dlg.append(form);
   document.body.append(dlg);
   dlg.showModal();
-  form.querySelector('input')?.focus();
-  form.querySelector('input')?.select();
+  const first = form.querySelector<HTMLInputElement | HTMLSelectElement>('input, select');
+  first?.focus();
+  if (first instanceof HTMLInputElement) first.select();
 
   return new Promise((resolve) => {
     dlg.addEventListener('close', () => {
@@ -124,4 +120,30 @@ export function formDialog(opts: {
       resolve(data);
     });
   });
+}
+
+/** Construye el control según el tipo de campo. */
+function buildControl(field: Field): HTMLInputElement | HTMLSelectElement {
+  if (field.type === 'select') {
+    const select = document.createElement('select');
+    select.name = field.name;
+    select.className = 'dlg-input';
+    for (const option of field.options ?? []) {
+      const node = document.createElement('option');
+      node.value = option.value;
+      node.textContent = option.label;
+      if (option.value === field.value) node.selected = true;
+      select.append(node);
+    }
+    return select;
+  }
+
+  const input = document.createElement('input');
+  input.name = field.name;
+  input.type = field.type ?? 'text';
+  input.value = field.value ?? '';
+  input.className = 'dlg-input';
+  if (field.placeholder) input.placeholder = field.placeholder;
+  if (field.required) input.required = true;
+  return input;
 }

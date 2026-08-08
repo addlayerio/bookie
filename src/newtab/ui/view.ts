@@ -1,6 +1,10 @@
 import {
   bookmarksOf,
   boards,
+  categoryKind,
+  isAutoPanel,
+  panelBookmarks,
+  shortcuts,
   categoriesInColumn,
   categoriesOf,
   columnCount,
@@ -46,6 +50,10 @@ export interface Actions {
   renameCategory(id: string, title: string): void;
   recolorCategory(id: string, color: string | null): void;
   deleteCategory(id: string): void;
+
+  addShortcut(): void;
+  editShortcut(id: string): void;
+  deleteShortcut(id: string): void;
 
   addBookmark(catId: string): void;
   editBookmark(id: string): void;
@@ -126,6 +134,52 @@ export function monogramHue(pageUrl: string, title: string): number {
   return Math.abs(hash) % 360;
 }
 
+// --- Barra de accesos directos ---
+
+/**
+ * Fila de botones grandes, arriba del tablero.
+ *
+ * Son entidades del oplog como cualquier otra, así que se sincronizan y se
+ * arrastran para reordenar con el mismo mecanismo genérico que todo lo demás.
+ */
+export function renderShortcuts(host: HTMLElement, state: State, actions: Actions): void {
+  host.dataset.dropKind = 'sc';
+  host.dataset.dropId = 'root';
+  host.dataset.dropAxis = 'x';
+
+  const items = shortcuts(state).map((sc) => {
+    const item = el('div', 'shortcut');
+    item.dataset.dragKind = 'sc';
+    item.dataset.dragId = sc.id;
+    item.title = sc.title ? `${sc.title}\n${sc.url}` : sc.url;
+
+    const link = el('a', 'shortcut-link');
+    link.href = sc.url;
+    link.draggable = false;
+    link.append(faviconNode(sc.url, sc.title, 'shortcut-icon'));
+    item.append(link);
+
+    const remove = iconButton('×', 'Quitar acceso directo', () => actions.deleteShortcut(sc.id));
+    remove.classList.add('shortcut-remove');
+    item.append(remove);
+
+    item.addEventListener('dblclick', (ev) => {
+      ev.preventDefault();
+      actions.editShortcut(sc.id);
+    });
+    return item;
+  });
+
+  const add = el('button', 'shortcut shortcut--add', '+');
+  add.type = 'button';
+  add.title = 'Agregar acceso directo';
+  add.dataset.noDrag = '';
+  add.addEventListener('click', () => actions.addShortcut());
+  items.push(add as unknown as HTMLDivElement);
+
+  host.replaceChildren(...items);
+}
+
 // --- Sidebar de tableros ---
 
 export function renderBoardList(
@@ -187,11 +241,11 @@ export function renderBoardList(
  * usuario nunca visitó deja un hueco vacío, que es justo el caso más común al
  * agregar uno nuevo.
  */
-function faviconNode(url: string, title: string): HTMLElement {
-  const wrap = el('span', 'bm-icon-wrap', monogramOf(url, title));
+function faviconNode(url: string, title: string, iconClass = 'bm-icon'): HTMLElement {
+  const wrap = el('span', `${iconClass}-wrap`, monogramOf(url, title));
   wrap.style.setProperty('--monogram-hue', String(monogramHue(url, title)));
 
-  const icon = el('img', 'bm-icon');
+  const icon = el('img', iconClass);
   icon.alt = '';
   icon.loading = 'lazy';
   icon.draggable = false;
@@ -214,10 +268,14 @@ function faviconNode(url: string, title: string): HTMLElement {
   return wrap;
 }
 
-function bookmarkRow(bm: Bookmark, actions: Actions): HTMLElement {
+function bookmarkRow(bm: Bookmark, actions: Actions, draggable = true): HTMLElement {
   const row = el('div', 'bm');
-  row.dataset.dragKind = 'bm';
-  row.dataset.dragId = bm.id;
+  // En un panel automático el orden lo decide el uso, así que arrastrar no
+  // tendría efecto: prometer algo que no pasa es peor que no ofrecerlo.
+  if (draggable) {
+    row.dataset.dragKind = 'bm';
+    row.dataset.dragId = bm.id;
+  }
 
   const link = el('a', 'bm-link');
   link.href = bm.url;
@@ -247,7 +305,9 @@ function categoryPanel(state: State, cat: Category, actions: Actions): HTMLEleme
   panel.dataset.dragId = cat.id;
   if (cat.color) panel.dataset.color = cat.color;
 
-  const items = bookmarksOf(state, cat.id);
+  const items = panelBookmarks(state, cat);
+  const auto = isAutoPanel(cat);
+  panel.dataset.kind = categoryKind(cat);
 
   const head = el('header', 'panel-head');
   // El panel se arrastra solo desde el header (ver [data-drag-handle] en dnd.ts).
@@ -256,14 +316,17 @@ function categoryPanel(state: State, cat: Category, actions: Actions): HTMLEleme
   const title = el('h2', 'panel-title', cat.title || 'Sin título');
   makeEditable(title, cat.title, (value) => actions.renameCategory(cat.id, value));
 
+  head.append(title, el('span', 'panel-count', String(items.length)));
+  if (!auto) {
+    head.append(iconButton('+', 'Agregar bookmark', () => actions.addBookmark(cat.id)));
+  }
   head.append(
-    title,
-    el('span', 'panel-count', String(items.length)),
-    iconButton('+', 'Agregar bookmark', () => actions.addBookmark(cat.id)),
     iconButton('⋯', 'Opciones de la categoría', (ev) => {
       openMenu(ev.currentTarget as HTMLElement, [
         { label: 'Renombrar', icon: '✎', onSelect: () => title.dispatchEvent(new MouseEvent('dblclick')) },
-        { label: 'Agregar bookmark', icon: '+', onSelect: () => actions.addBookmark(cat.id) },
+        ...(auto
+          ? []
+          : [{ label: 'Agregar bookmark', icon: '+', onSelect: () => actions.addBookmark(cat.id) }]),
         ...CATEGORY_COLORS.map((color) => ({
           label: color,
           swatch: color,
@@ -277,14 +340,18 @@ function categoryPanel(state: State, cat: Category, actions: Actions): HTMLEleme
   panel.append(head);
 
   const body = el('div', 'panel-body');
-  body.dataset.dropKind = 'bm';
-  body.dataset.dropId = cat.id;
-  body.dataset.dropAxis = 'y';
+  if (!auto) {
+    body.dataset.dropKind = 'bm';
+    body.dataset.dropId = cat.id;
+    body.dataset.dropAxis = 'y';
+  }
 
   if (items.length === 0) {
-    body.append(el('p', 'empty', 'Vacía · arrastrá bookmarks acá'));
+    body.append(
+      el('p', 'empty', auto ? 'Se llena solo a medida que uses tus bookmarks' : 'Vacía · arrastrá bookmarks acá'),
+    );
   } else {
-    for (const bm of items) body.append(bookmarkRow(bm, actions));
+    for (const bm of items) body.append(bookmarkRow(bm, actions, !auto));
   }
   panel.append(body);
 

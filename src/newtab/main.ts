@@ -1,7 +1,8 @@
 import { Store } from '../core/db';
 import { Mutations } from '../core/mutations';
+import { UsageTracker } from '../core/usage';
 import { bookmarksOf, boards, categoriesOf, orphanBookmarks } from '../core/selectors';
-import type { Op, State } from '../core/types';
+import type { CategoryKind, Op, State } from '../core/types';
 import { SyncManager } from '../sync/manager';
 import { confirmDialog, formDialog } from './ui/dialog';
 import { enableDragAndDrop, type DropResult } from './ui/dnd';
@@ -11,6 +12,7 @@ import {
   parseColumnDropId,
   renderBoard,
   renderBoardList,
+  renderShortcuts,
   renderStats,
   type Actions,
 } from './ui/view';
@@ -29,6 +31,7 @@ class App {
   private mut!: Mutations;
   /** Opcional: el tablero se dibuja antes de que el sync exista. */
   private sync?: SyncManager;
+  private usage!: UsageTracker;
   private activeBoardId: string | null = null;
   private query = '';
 
@@ -39,6 +42,8 @@ class App {
   private readonly $addBoard = document.getElementById('add-board') as HTMLButtonElement;
   private readonly $addCategory = document.getElementById('add-category') as HTMLButtonElement;
   private readonly $syncBadge = document.getElementById('sync-badge') as HTMLElement;
+  private readonly $shortcuts = document.getElementById('shortcuts') as HTMLElement;
+  private readonly $openSettings = document.getElementById('open-settings') as HTMLButtonElement;
 
   async start(): Promise<void> {
     this.store = await Store.open();
@@ -55,6 +60,17 @@ class App {
       if (this.activeBoardId) this.actions.addCategory(this.activeBoardId, 0);
     });
 
+    this.usage = new UsageTracker({
+      deviceId: this.store.deviceId,
+      getState: () => this.store.getState(),
+      flush: async (bookmarkId, counter) => {
+        await this.push((m) => m.recordUsage(bookmarkId, this.store.deviceId, counter.n, counter.last));
+        this.render();
+      },
+    });
+    this.trackClicks();
+
+    this.$openSettings.addEventListener('click', () => this.openSettingsPanel());
     enableDragAndDrop(document.body, (r) => void this.onDrop(r));
     document.addEventListener('keydown', (ev) => this.onKey(ev));
 
@@ -76,16 +92,68 @@ class App {
   private paintSyncBadge(): void {
     const sync = this.sync;
     if (!sync) return;
-    renderSyncBadge(this.$syncBadge, sync.getStatus(), () =>
-      openSettings({
-        manager: sync,
-        deviceId: this.store.deviceId,
-        deviceName: (id) => this.store.getState().devs[id]?.name || null,
-        renameDevice: (name) => {
-          void this.push((m) => m.nameDevice(this.store.deviceId, name));
-        },
-      }),
+    renderSyncBadge(this.$syncBadge, sync.getStatus(), () => this.openSettingsPanel());
+  }
+
+  private openSettingsPanel(): void {
+    const sync = this.sync;
+    if (!sync) return;
+    openSettings({
+      manager: sync,
+      deviceId: this.store.deviceId,
+      deviceName: (id) => this.store.getState().devs[id]?.name || null,
+      renameDevice: (name) => {
+        void this.push((m) => m.nameDevice(this.store.deviceId, name));
+      },
+      usageCount: Object.keys(this.store.getState().uses).length,
+      clearUsage: () => void this.clearAllUsage(),
+    });
+  }
+
+  /**
+   * Cuenta cada apertura de un bookmark.
+   *
+   * Va por delegación en el documento y no en cada fila: el tablero se
+   * redibuja entero con cada cambio, así que enganchar por fila obligaría a
+   * volver a suscribirse todo el tiempo y perdería clicks entre renders.
+   */
+  private trackClicks(): void {
+    document.addEventListener(
+      'click',
+      (ev) => {
+        const row = (ev.target as HTMLElement)?.closest<HTMLElement>('.bm');
+        const link = (ev.target as HTMLElement)?.closest('.bm-link');
+        const id = row?.dataset.dragId ?? row?.dataset.bmId;
+        if (link && id) this.usage.record(id);
+      },
+      true,
     );
+
+    // Al ocultarse la pestaña se vuelca lo pendiente: sin esto, los clicks de
+    // la última ventana se pierden al cerrar el navegador.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') void this.usage.flush();
+    });
+  }
+
+  private async clearAllUsage(): Promise<void> {
+    const ok = await confirmDialog({
+      title: 'Borrar estadísticas de uso',
+      message:
+        'Se vacían los paneles de recientes y más usados en esta computadora. ' +
+        'Las otras conservan las suyas hasta que hagas lo mismo ahí.',
+      confirmLabel: 'Borrar',
+      danger: true,
+    });
+    if (!ok) return;
+
+    const deviceId = this.store.deviceId;
+    for (const usage of Object.values(this.store.getState().uses)) {
+      if (usage.deletedAt !== null || !usage.id.endsWith(`::${deviceId}`)) continue;
+      const bookmarkId = usage.id.slice(0, usage.id.lastIndexOf('::'));
+      await this.push((m) => m.clearUsage(bookmarkId, deviceId));
+    }
+    this.render();
   }
 
   /**
@@ -125,6 +193,7 @@ class App {
     if (this.activeBoardId) localStorage.setItem(ACTIVE_BOARD_KEY, this.activeBoardId);
 
     this.$addCategory.disabled = this.activeBoardId === null;
+    renderShortcuts(this.$shortcuts, state, this.actions);
     renderBoardList(this.$boards, state, this.activeBoardId, this.actions);
     renderBoard(this.$board, state, this.activeBoardId, this.query, this.actions);
     renderStats(this.$stats, state, this.activeBoardId);
@@ -165,6 +234,9 @@ class App {
       }
       case 'board':
         await this.push((m, s) => m.moveBoard(s, r.id, r.index));
+        break;
+      case 'sc':
+        await this.push((m, s) => m.moveShortcut(s, r.id, r.index));
         break;
     }
     this.render();
@@ -230,12 +302,26 @@ class App {
     addCategory: (boardId, column) => {
       void (async () => {
         const data = await formDialog({
-          title: 'Nueva categoría',
-          fields: [{ name: 'title', label: 'Nombre', placeholder: 'Documentación', required: true }],
+          title: 'Nuevo panel',
+          fields: [
+            { name: 'title', label: 'Nombre', placeholder: 'Documentación', required: true },
+            {
+              name: 'kind',
+              label: 'Contenido',
+              type: 'select',
+              value: 'normal',
+              options: [
+                { value: 'normal', label: 'Los bookmarks que yo le agregue' },
+                { value: 'recent', label: 'Últimos usados (se llena solo)' },
+                { value: 'frequent', label: 'Más usados (se llena solo)' },
+              ],
+            },
+          ],
           submitLabel: 'Crear',
         });
         if (!data?.title) return;
-        await this.push((m, s) => m.addCategory(s, boardId, data.title!, null, column));
+        const kind = (data.kind ?? 'normal') as CategoryKind;
+        await this.push((m, s) => m.addCategory(s, boardId, data.title!, null, column, kind));
         this.render();
       })();
     },
@@ -264,6 +350,59 @@ class App {
 
         for (const bm of items) await this.push((m) => m.deleteBookmark(bm.id));
         await this.push((m) => m.deleteCategory(id));
+        this.render();
+      })();
+    },
+
+    addShortcut: () => {
+      void (async () => {
+        const data = await formDialog({
+          title: 'Nuevo acceso directo',
+          fields: [
+            { name: 'url', label: 'URL', type: 'url', placeholder: 'https://…', required: true },
+            { name: 'title', label: 'Nombre', placeholder: 'Opcional' },
+          ],
+          submitLabel: 'Agregar',
+        });
+        if (!data?.url) return;
+        const url = normalizeUrl(data.url);
+        await this.push((m, s) => m.addShortcut(s, url, data.title?.trim() || hostOf(url)));
+        this.render();
+      })();
+    },
+
+    editShortcut: (id) => {
+      void (async () => {
+        const sc = this.store.getState().scs[id];
+        if (!sc) return;
+        const data = await formDialog({
+          title: 'Editar acceso directo',
+          fields: [
+            { name: 'title', label: 'Nombre', value: sc.title },
+            { name: 'url', label: 'URL', type: 'url', value: sc.url, required: true },
+          ],
+        });
+        if (!data?.url) return;
+        const url = normalizeUrl(data.url);
+        await this.push((m) =>
+          m.updateShortcut(id, { url, title: data.title?.trim() || hostOf(url) }),
+        );
+        this.render();
+      })();
+    },
+
+    deleteShortcut: (id) => {
+      void (async () => {
+        const sc = this.store.getState().scs[id];
+        if (!sc) return;
+        const ok = await confirmDialog({
+          title: 'Quitar acceso directo',
+          message: `Se quitará "${sc.title || sc.url}" de la barra.`,
+          confirmLabel: 'Quitar',
+          danger: true,
+        });
+        if (!ok) return;
+        await this.push((m) => m.deleteShortcut(id));
         this.render();
       })();
     },

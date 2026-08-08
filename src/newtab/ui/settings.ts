@@ -39,6 +39,9 @@ export interface SettingsContext {
   /** Nombre legible de una máquina, si alguna se lo puso. */
   deviceName(id: string): string | null;
   renameDevice(name: string): void;
+  /** Cuántos registros de uso hay acumulados, para mostrar el peso del historial. */
+  usageCount: number;
+  clearUsage(): void;
 }
 
 export function renderSyncBadge(host: HTMLElement, status: SyncStatus, onOpen: () => void): void {
@@ -83,7 +86,7 @@ export function openSettings(ctx: SettingsContext): void {
     const detailsOpen = body.querySelector('details')?.open ?? false;
     body.replaceChildren();
 
-    body.append(header(status), devicesSection(ctx, status));
+    body.append(header(status), devicesSection(ctx, status), usageSection(ctx));
 
     if (status.state === 'not-configured') body.append(setupBlock());
     if (status.state === 'expired') body.append(expiredNote());
@@ -189,6 +192,42 @@ function deviceRow(ctx: SettingsContext, device: RemoteDevice): HTMLElement {
   }
 
   return row;
+}
+
+/**
+ * Estadísticas de uso: qué son y cómo borrarlas.
+ *
+ * Van en configuración y no en el tablero porque son datos que se acumulan
+ * solos: sin un lugar donde verlas y vaciarlas, el usuario no tiene forma de
+ * saber que existen ni de deshacerse de ellas.
+ */
+function usageSection(ctx: SettingsContext): HTMLElement {
+  const box = document.createElement('section');
+  box.className = 'settings-section';
+
+  const title = document.createElement('h3');
+  title.className = 'settings-section-title';
+  title.textContent = 'Estadísticas de uso';
+
+  const detail = document.createElement('p');
+  detail.className = 'settings-sub';
+  detail.textContent =
+    ctx.usageCount > 0
+      ? `Alimentan los paneles de recientes y más usados. Hay ${ctx.usageCount} registro(s) acumulados.`
+      : 'Alimentan los paneles de recientes y más usados. Todavía no hay ninguno.';
+
+  box.append(title, detail);
+
+  if (ctx.usageCount > 0) {
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.className = 'btn btn--ghost';
+    clear.textContent = 'Borrar estadísticas de esta computadora';
+    clear.addEventListener('click', () => ctx.clearUsage());
+    box.append(clear);
+  }
+
+  return box;
 }
 
 function privacyNote(): HTMLElement {

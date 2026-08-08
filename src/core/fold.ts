@@ -7,6 +7,8 @@ import {
   type DeviceInfo,
   type Entity,
   type EntityKind,
+  type Shortcut,
+  type Usage,
   type Op,
   type State,
 } from './types';
@@ -58,6 +60,10 @@ function bucketFor(state: State, kind: EntityKind): Record<string, Entity> {
       return state.bms as Record<string, Entity>;
     case 'dev':
       return state.devs as Record<string, Entity>;
+    case 'sc':
+      return state.scs as Record<string, Entity>;
+    case 'use':
+      return state.uses as Record<string, Entity>;
   }
 }
 
@@ -76,6 +82,10 @@ function blank(kind: EntityKind, id: string): Entity {
       return { ...base, catId: '', url: '', title: '', note: null } satisfies Bookmark;
     case 'dev':
       return { ...base, name: '' } satisfies DeviceInfo;
+    case 'sc':
+      return { ...base, url: '', title: '' } satisfies Shortcut;
+    case 'use':
+      return { ...base, n: 0, last: 0 } satisfies Usage;
   }
 }
 

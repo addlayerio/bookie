@@ -76,6 +76,9 @@ export function comparable(s: State): unknown {
     boards: sortedEntries(s.boards),
     cats: sortedEntries(s.cats),
     bms: sortedEntries(s.bms),
+    devs: sortedEntries(s.devs),
+    scs: sortedEntries(s.scs),
+    uses: sortedEntries(s.uses),
     baseTs: s.baseTs,
   };
 }

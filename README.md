@@ -26,7 +26,8 @@ y la política de privacidad en [store/privacy-policy.md](store/privacy-policy.m
 | ✅ | Layout tipo Papaly: sidebar de tableros + paneles agrupados en columnas |
 | ✅ | Búsqueda, favicons desde el caché de Chrome, tema claro/oscuro |
 | ✅ | Sync con Google Drive (`appDataFolder`) + panel de configuración |
-| ⬜ | Barra de acceso rápido (los favicons fijos arriba, en Papaly) |
+| ✅ | Barra de accesos directos, sincronizada y reordenable |
+| ✅ | Paneles automáticos: últimos usados y más usados |
 | ⬜ | Agregar la pestaña actual (necesita popup + atajo de teclado) |
 | ⬜ | Deshacer borrado (op kind `undel`) |
 | ⬜ | Importador de Papaly |
@@ -152,6 +153,27 @@ El drag & drop no usa la API nativa de HTML5 sino pointer events propios
 estilar, no reordena con animación y se comporta distinto en cada plataforma.
 El módulo es genérico — opera sobre atributos `data-*`, así que mueve bookmarks,
 categorías y tabs sin saber nada del dominio.
+
+## Estadísticas de uso
+
+Los paneles de *últimos usados* y *más usados* se llenan contando aperturas. Es
+información de naturaleza distinta al resto: un click es un evento de alta
+frecuencia, y escribir una op por click generaría ~18.000 ops al año por máquina
+contra las ~2.000 que produce todo lo demás junto.
+
+**El contador se acumula en memoria y se vuelca con debounce**
+([core/usage.ts](src/core/usage.ts)). La op lleva el TOTAL acumulado, no un
+incremento: 50 clicks sobre 8 bookmarks generan 8 ops, no 50. Y al ser
+declarativa, volcar de más es inofensivo — un incremento ("sumá 1") inflaría la
+cuenta ante cualquier reintento.
+
+**Un registro por (bookmark, máquina)**, con id `<bookmarkId>::<deviceId>`. Cada
+máquina escribe solo los suyos, así que no hay conflicto posible, y el total es
+la **suma**. Con un contador único compartido, LWW perdería incrementos: si A lo
+deja en 10 y B en 12, gana 12 y los de A desaparecen.
+
+Para la recencia, en cambio, corresponde el **máximo**: "cuándo lo usé por
+última vez" es el más reciente de todos, no la suma de fechas.
 
 ## Cómo se sincroniza (y por qué así)
 
@@ -315,7 +337,7 @@ agregue un filtro por padre en el HTTP.
 
 ## Tests
 
-77 tests, y **están verificados por mutación**: se rompió cada invariante a
+116 tests, y **están verificados por mutación**: se rompió cada invariante a
 propósito para confirmar que la suite lo detecta. Dos desempates pasaban
 vacuamente y por eso existe `test/ordering.test.ts`, que los ataca directo.
 

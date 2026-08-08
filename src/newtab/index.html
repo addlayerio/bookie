@@ -21,7 +21,10 @@
         </div>
         <nav id="boards" class="board-list"></nav>
 
-        <button id="sync-badge" class="sync-badge" type="button" title="Sincronización"></button>
+        <div class="sidebar-foot">
+          <button id="sync-badge" class="sync-badge" type="button" title="Sincronización"></button>
+          <button id="open-settings" class="sidebar-gear" type="button" title="Configuración" aria-label="Configuración">⚙</button>
+        </div>
       </aside>
 
       <div class="main">
@@ -29,6 +32,8 @@
           <span class="topbar-search-icon" aria-hidden="true">⌕</span>
           <input id="search" class="search" type="search" placeholder="Escriba para buscar" />
         </header>
+
+        <nav id="shortcuts" class="shortcuts" aria-label="Accesos directos"></nav>
 
         <div class="toolbar">
           <button id="add-category" class="btn btn--toolbar" type="button">+ Crear categoría</button>
