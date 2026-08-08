@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { frequentBookmarks, recentBookmarks, shortcuts } from '../src/core/selectors';
-import { UsageTracker } from '../src/core/usage';
 import { usageId } from '../src/core/types';
 import { comparable, Device } from './device';
 
@@ -105,90 +104,6 @@ describe('contadores de uso', () => {
     // parpadearía.
     const primero = frequentBookmarks(d.state).map((x) => x.id);
     expect(frequentBookmarks(d.state).map((x) => x.id)).toEqual(primero);
-  });
-});
-
-describe('tracker con debounce', () => {
-  function tracker(d: Device, flushed: [string, number][]) {
-    return new UsageTracker({
-      deviceId: 'aaaa',
-      getState: () => d.state,
-      flush: async (bookmarkId, counter) => void flushed.push([bookmarkId, counter.n]),
-      delayMs: 10_000,
-      now: () => 12345,
-    });
-  }
-
-  it('muchos clicks sobre pocos bookmarks generan pocas escrituras', async () => {
-    // Es la razón de ser del tracker: sin debounce, cada click sería una op y
-    // el log crecería ~18.000 ops al año por máquina.
-    const { d, catId } = board();
-    const uno = d.tick(10).do((m, s) => m.addBookmark(s, catId, 'https://a.dev', 'A'));
-    const dos = d.tick(10).do((m, s) => m.addBookmark(s, catId, 'https://b.dev', 'B'));
-
-    const flushed: [string, number][] = [];
-    const t = tracker(d, flushed);
-
-    for (let i = 0; i < 30; i++) t.record(uno.eid);
-    for (let i = 0; i < 20; i++) t.record(dos.eid);
-    await t.flush();
-
-    // 50 clicks → 2 escrituras, una por bookmark, con el total acumulado.
-    expect(flushed).toHaveLength(2);
-    expect(flushed).toContainEqual([uno.eid, 30]);
-    expect(flushed).toContainEqual([dos.eid, 20]);
-  });
-
-  it('arranca desde el total ya sincronizado, no desde cero', async () => {
-    // Si contara solo la sesión actual, cada volcado pisaría la cuenta con un
-    // número más chico y el histórico se perdería.
-    const { d, catId } = board();
-    const bm = d.tick(10).do((m, s) => m.addBookmark(s, catId, 'https://a.dev', 'A'));
-    d.tick(10).do((m) => m.recordUsage(bm.eid, 'aaaa', 40, 900));
-
-    const flushed: [string, number][] = [];
-    const t = tracker(d, flushed);
-    t.record(bm.eid);
-    t.record(bm.eid);
-    await t.flush();
-
-    expect(flushed).toEqual([[bm.eid, 42]]);
-  });
-
-  it('volcar sin nada pendiente no escribe', async () => {
-    const { d } = board();
-    const flushed: [string, number][] = [];
-    const t = tracker(d, flushed);
-
-    await t.flush();
-    await t.flush();
-
-    expect(flushed).toHaveLength(0);
-  });
-
-  it('los clicks que llegan durante el volcado no se pierden', async () => {
-    const { d, catId } = board();
-    const bm = d.tick(10).do((m, s) => m.addBookmark(s, catId, 'https://a.dev', 'A'));
-
-    const flushed: [string, number][] = [];
-    const t = new UsageTracker({
-      deviceId: 'aaaa',
-      getState: () => d.state,
-      flush: async (id, counter) => {
-        flushed.push([id, counter.n]);
-        // Llega un click justo mientras se escribe.
-        if (flushed.length === 1) t.record(bm.eid);
-      },
-      delayMs: 10_000,
-      now: () => 12345,
-    });
-
-    t.record(bm.eid);
-    await t.flush();
-    expect(t.pendingCount).toBe(1);
-
-    await t.flush();
-    expect(flushed).toHaveLength(2);
   });
 });
 

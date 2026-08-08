@@ -283,6 +283,10 @@ function faviconNode(url: string, title: string, iconClass = 'bm-icon'): HTMLEle
 
 function bookmarkRow(bm: Bookmark, actions: Actions, draggable = true): HTMLElement {
   const row = el('div', 'bm');
+  // Identidad para contabilizar la apertura. Va SIEMPRE, y separada de los
+  // atributos de arrastre: en un panel automático la fila no se arrastra, pero
+  // el click cuenta igual.
+  row.dataset.bmId = bm.id;
   // En un panel automático el orden lo decide el uso, así que arrastrar no
   // tendría efecto: prometer algo que no pasa es peor que no ofrecerlo.
   if (draggable) {

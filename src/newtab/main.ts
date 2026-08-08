@@ -1,8 +1,7 @@
 import { Store } from '../core/db';
 import { Mutations } from '../core/mutations';
-import { UsageTracker } from '../core/usage';
 import { bookmarksOf, boards, categoriesOf, orphanBookmarks } from '../core/selectors';
-import type { CategoryKind, Op, State } from '../core/types';
+import { usageId, type CategoryKind, type Op, type State } from '../core/types';
 import { SyncManager } from '../sync/manager';
 import { confirmDialog, formDialog } from './ui/dialog';
 import { enableDragAndDrop, type DropResult } from './ui/dnd';
@@ -32,7 +31,6 @@ class App {
   private mut!: Mutations;
   /** Opcional: el tablero se dibuja antes de que el sync exista. */
   private sync?: SyncManager;
-  private usage!: UsageTracker;
   private activeBoardId: string | null = null;
   private query = '';
 
@@ -61,19 +59,15 @@ class App {
       if (this.activeBoardId) this.actions.addCategory(this.activeBoardId, 0);
     });
 
-    this.usage = new UsageTracker({
-      deviceId: this.store.deviceId,
-      getState: () => this.store.getState(),
-      flush: async (bookmarkId, counter) => {
-        await this.push((m) => m.recordUsage(bookmarkId, this.store.deviceId, counter.n, counter.last));
-        this.render();
-      },
-    });
     this.trackClicks();
 
     this.$openSettings.addEventListener('click', () => this.openSettingsPanel());
     enableDragAndDrop(document.body, (r) => void this.onDrop(r));
     document.addEventListener('keydown', (ev) => this.onKey(ev));
+
+    // Los clicks de la sesión anterior se convierten en ops ANTES de pintar,
+    // así los paneles automáticos ya salen al día en el primer render.
+    await this.flushPendingUsage();
 
     // Se pinta antes de tocar la red: el new tab nunca espera a Drive.
     this.render();
@@ -114,27 +108,72 @@ class App {
   /**
    * Cuenta cada apertura de un bookmark.
    *
-   * Va por delegación en el documento y no en cada fila: el tablero se
-   * redibuja entero con cada cambio, así que enganchar por fila obligaría a
-   * volver a suscribirse todo el tiempo y perdería clicks entre renders.
+   * Va por delegación en el documento y no en cada fila: el tablero se redibuja
+   * entero con cada cambio, así que enganchar por fila obligaría a resuscribirse
+   * todo el tiempo.
+   *
+   * EL PUNTO DELICADO. Un click en un bookmark NAVEGA, y con la navegación se
+   * destruye el documento: cualquier volcado diferido —un temporizador, un
+   * handler de visibilitychange— muere antes de completarse. Por eso se frena
+   * la navegación, se espera la escritura local (una transacción corta, unos
+   * milisegundos) y recién ahí se navega a mano.
+   *
+   * Los clicks con modificador y el botón del medio abren en otra pestaña, así
+   * que esta no se destruye: ahí no hace falta frenar nada.
    */
   private trackClicks(): void {
-    document.addEventListener(
-      'click',
-      (ev) => {
-        const row = (ev.target as HTMLElement)?.closest<HTMLElement>('.bm');
-        const link = (ev.target as HTMLElement)?.closest('.bm-link');
-        const id = row?.dataset.dragId ?? row?.dataset.bmId;
-        if (link && id) this.usage.record(id);
-      },
-      true,
-    );
+    document.addEventListener('click', (ev) => {
+      const link = (ev.target as HTMLElement)?.closest<HTMLAnchorElement>('.bm-link');
+      const row = (ev.target as HTMLElement)?.closest<HTMLElement>('.bm');
+      const id = row?.dataset.bmId;
+      if (!link || !id) return;
 
-    // Al ocultarse la pestaña se vuelca lo pendiente: sin esto, los clicks de
-    // la última ventana se pierden al cerrar el navegador.
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') void this.usage.flush();
+      const opensElsewhere =
+        ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0;
+      if (opensElsewhere) {
+        void this.countOpen(id);
+        return;
+      }
+
+      ev.preventDefault();
+      void this.countOpen(id).then(() => {
+        window.location.href = link.href;
+      });
     });
+  }
+
+  private async countOpen(bookmarkId: string): Promise<void> {
+    try {
+      await this.store.bumpPendingUsage(bookmarkId, Date.now());
+    } catch (error) {
+      // Contar no puede impedir que el usuario abra su bookmark.
+      console.warn('[bookie] no se pudo contabilizar la apertura', error);
+    }
+  }
+
+  /**
+   * Convierte los clicks acumulados en ops, al abrir la pestaña.
+   *
+   * Acá está el ahorro: entre dos aperturas de pestaña puede haber muchos
+   * clicks sobre el mismo bookmark, y todos se resuelven en UNA op con el total.
+   * La op lleva el acumulado histórico —lo que ya había sincronizado más lo
+   * pendiente—, no el delta, para que siga siendo declarativa e idempotente.
+   */
+  private async flushPendingUsage(): Promise<void> {
+    const pending = await this.store.takePendingUsage();
+    const deviceId = this.store.deviceId;
+
+    for (const [bookmarkId, counter] of Object.entries(pending)) {
+      const previous = this.store.getState().uses[usageId(bookmarkId, deviceId)];
+      await this.push((m) =>
+        m.recordUsage(
+          bookmarkId,
+          deviceId,
+          (previous?.n ?? 0) + counter.n,
+          Math.max(previous?.last ?? 0, counter.last),
+        ),
+      );
+    }
   }
 
   private async clearAllUsage(): Promise<void> {

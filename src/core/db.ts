@@ -6,6 +6,10 @@ import { emptyState, type Op, type State } from './types';
 const DB_NAME = 'bookie';
 const DB_VERSION = 1;
 const STATE_KEY = 'current';
+const PENDING_USAGE_KEY = 'pendingUsage';
+
+/** Clicks contabilizados que todavía no se convirtieron en ops. */
+export type PendingUsage = Record<string, { n: number; last: number }>;
 
 interface BookieDB extends DBSchema {
   /** Log append-only. Fuente de verdad. */
@@ -57,6 +61,36 @@ export class Store {
   /** Estado actual en memoria. Síncrono a propósito: es el hot path del new tab. */
   getState(): State {
     return this.state;
+  }
+
+  /**
+   * Suma un click al contador pendiente de un bookmark.
+   *
+   * Es local y deliberadamente NO genera una op: se llama en el momento del
+   * click, justo antes de navegar, así que tiene que ser una sola escritura
+   * corta. Lo pendiente se convierte en ops al abrir la próxima pestaña, con
+   * `takePendingUsage`.
+   *
+   * Esto reemplaza a un debounce en memoria que no podía funcionar: al hacer
+   * click el documento se destruye por la navegación, y con él cualquier
+   * temporizador o volcado diferido.
+   */
+  async bumpPendingUsage(bookmarkId: string, at: number): Promise<void> {
+    const tx = this.db.transaction('meta', 'readwrite');
+    const pending = ((await tx.store.get(PENDING_USAGE_KEY)) ?? {}) as PendingUsage;
+    const current = pending[bookmarkId] ?? { n: 0, last: 0 };
+    pending[bookmarkId] = { n: current.n + 1, last: Math.max(current.last, at) };
+    void tx.store.put(pending, PENDING_USAGE_KEY);
+    await tx.done;
+  }
+
+  /** Devuelve lo acumulado y lo vacía, en una sola transacción. */
+  async takePendingUsage(): Promise<PendingUsage> {
+    const tx = this.db.transaction('meta', 'readwrite');
+    const pending = ((await tx.store.get(PENDING_USAGE_KEY)) ?? {}) as PendingUsage;
+    void tx.store.delete(PENDING_USAGE_KEY);
+    await tx.done;
+    return pending;
   }
 
   /** Clave-valor libre. Lo usa el sync para sus cursores. */

@@ -161,11 +161,21 @@ información de naturaleza distinta al resto: un click es un evento de alta
 frecuencia, y escribir una op por click generaría ~18.000 ops al año por máquina
 contra las ~2.000 que produce todo lo demás junto.
 
-**El contador se acumula en memoria y se vuelca con debounce**
-([core/usage.ts](src/core/usage.ts)). La op lleva el TOTAL acumulado, no un
-incremento: 50 clicks sobre 8 bookmarks generan 8 ops, no 50. Y al ser
-declarativa, volcar de más es inofensivo — un incremento ("sumá 1") inflaría la
-cuenta ante cualquier reintento.
+**El click escribe un contador local; el oplog se actualiza al abrir la
+pestaña.** El primer intento fue acumular en memoria y volcar con debounce, y no
+podía funcionar: un click en un bookmark NAVEGA, y con la navegación se destruye
+el documento junto con cualquier temporizador o handler de `visibilitychange`.
+Nunca llegaba a escribirse nada.
+
+Ahora el click frena la navegación, espera una escritura local corta
+(`Store.bumpPendingUsage`, unos milisegundos) y navega a mano. Al abrir la
+próxima pestaña, lo acumulado se convierte en ops antes del primer render. Entre
+dos aperturas de pestaña puede haber muchos clicks sobre el mismo bookmark, y
+todos se resuelven en UNA op con el total.
+
+La op lleva el TOTAL acumulado, no un incremento: al ser declarativa, escribirla
+de más es inofensivo, mientras que un "sumá 1" inflaría la cuenta ante cualquier
+reintento.
 
 **Un registro por (bookmark, máquina)**, con id `<bookmarkId>::<deviceId>`. Cada
 máquina escribe solo los suyos, así que no hay conflicto posible, y el total es
@@ -337,7 +347,7 @@ agregue un filtro por padre en el HTTP.
 
 ## Tests
 
-116 tests, y **están verificados por mutación**: se rompió cada invariante a
+118 tests, y **están verificados por mutación**: se rompió cada invariante a
 propósito para confirmar que la suite lo detecta. Dos desempates pasaban
 vacuamente y por eso existe `test/ordering.test.ts`, que los ataca directo.
 

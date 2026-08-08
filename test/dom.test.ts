@@ -500,3 +500,34 @@ describe('codificación del id de columna', () => {
     });
   });
 });
+
+describe('contabilización de aperturas', () => {
+  function bookmarkRowIn(auto: boolean): HTMLElement {
+    const d = new Device('aaaa');
+    const board = d.do((m, s) => m.addBoard(s, 'Dev'));
+    const cat = d.tick(10).do((m, s) =>
+      m.addCategory(s, board.eid, 'P', null, 0, auto ? 'frequent' : 'normal'),
+    );
+    const bm = d.tick(10).do((m, s) => m.addBookmark(s, cat.eid, 'https://x.dev', 'X'));
+    if (auto) d.tick(10).do((m) => m.recordUsage(bm.eid, 'aaaa', 5, 1000));
+
+    const host = document.createElement('main');
+    document.body.append(host);
+    renderBoard(host, d.state, board.eid, '', noopActions);
+    return host.querySelector<HTMLElement>('.bm')!;
+  }
+
+  it('toda fila lleva su id, se pueda arrastrar o no', () => {
+    // El contador de clicks lo lee de acá. Si dependiera de `data-drag-id`, en
+    // los paneles automáticos —donde la fila no se arrastra— no contaría nada,
+    // y esos son justamente los paneles que viven del conteo.
+    expect(bookmarkRowIn(false).dataset.bmId).toBeTruthy();
+    expect(bookmarkRowIn(true).dataset.bmId).toBeTruthy();
+  });
+
+  it('en un panel automático la fila no se arrastra pero sí se identifica', () => {
+    const row = bookmarkRowIn(true);
+    expect(row.dataset.dragKind).toBeUndefined();
+    expect(row.dataset.bmId).toBeTruthy();
+  });
+});
