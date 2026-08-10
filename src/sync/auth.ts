@@ -222,28 +222,68 @@ async function writeStored(token: StoredToken | null): Promise<void> {
  * item publicado (el caso de la versión cargada sin empaquetar). Ahí manda el
  * respaldo, así que un fallo acá es esperado y no un error que mostrar.
  */
-async function chromeManagedToken(interactive: boolean): Promise<string | null> {
-  const api = identity();
-  if (!api?.getAuthToken || !manifestClientId()) return null;
+/**
+ * Señales de que el cliente OAuth existe y solo falta que el usuario autorice.
+ *
+ * Distinguir esto es lo que evita mostrarle una pantalla de error de Google
+ * antes de caer al respaldo. Cualquier otro fallo —cliente mal configurado,
+ * navegador sin las claves de API de Google, como Brave— significa que este
+ * camino NO va a andar por más que se insista con una ventana.
+ */
+const CAN_PROMPT = /not granted|revoked|user is not signed in|no puede/i;
 
-  const token = await new Promise<string | null>((resolve) => {
-    api.getAuthToken({ interactive }, (result: unknown) => {
+interface ManagedProbe {
+  token: string | null;
+  /** ¿Vale la pena abrirle una ventana al usuario por este camino? */
+  canPrompt: boolean;
+}
+
+/**
+ * Prueba el camino administrado SIN mostrar nada.
+ *
+ * Siempre en silencio: si `getAuthToken` no puede funcionar en este navegador o
+ * con este cliente, pedirlo de forma interactiva le abre al usuario una pantalla
+ * de "Acceso bloqueado" que después se resuelve sola por el respaldo. Parece que
+ * la extensión está rota cuando en realidad está funcionando.
+ */
+async function probeManaged(): Promise<ManagedProbe> {
+  const api = identity();
+  if (!api?.getAuthToken || !manifestClientId()) return { token: null, canPrompt: false };
+
+  return new Promise((resolve) => {
+    api.getAuthToken({ interactive: false }, (result: unknown) => {
       const error = chrome.runtime.lastError;
       if (error) {
-        // Solo interesa al depurar: en la versión sin empaquetar esto falla
-        // siempre y es correcto que así sea.
-        console.debug('[bookie] getAuthToken no disponible:', error.message);
+        const message = error.message ?? '';
+        console.debug('[bookie] getAuthToken silencioso falló:', message);
+        return resolve({ token: null, canPrompt: CAN_PROMPT.test(message) });
+      }
+      resolve({ token: normalizeToken(result), canPrompt: true });
+    });
+  });
+}
+
+/** Pide autorización por el camino administrado. Solo tras un probe favorable. */
+async function requestManaged(): Promise<string | null> {
+  const api = identity();
+  if (!api?.getAuthToken) return null;
+
+  return new Promise((resolve) => {
+    api.getAuthToken({ interactive: true }, (result: unknown) => {
+      const error = chrome.runtime.lastError;
+      if (error) {
+        console.debug('[bookie] getAuthToken interactivo falló:', error.message);
         return resolve(null);
       }
       resolve(normalizeToken(result));
     });
   });
+}
 
-  if (token) {
-    managedTokenInUse = true;
-    lastSilentFailure = null;
-    await markEverConnected();
-  }
+async function adoptManaged(token: string): Promise<string> {
+  managedTokenInUse = true;
+  lastSilentFailure = null;
+  await markEverConnected();
   return token;
 }
 
@@ -347,10 +387,10 @@ async function runFlow(cfg: OAuthConfig, silent: boolean): Promise<StoredToken |
  * lo que permite sincronizar al abrir una pestaña sin molestar a nadie.
  */
 export async function getToken(interactive: boolean): Promise<string | null> {
-  // Camino 1: que lo maneje Chrome. Si anda, no hay nada que renovar a mano y
+  // Camino 1, siempre en silencio: si anda, no hay nada que renovar a mano y
   // el problema de las desconexiones espontáneas desaparece.
-  const managed = await chromeManagedToken(interactive);
-  if (managed) return managed;
+  const probe = await probeManaged();
+  if (probe.token) return adoptManaged(probe.token);
 
   const cfg = webConfig();
   if (!cfg) {
@@ -368,6 +408,14 @@ export async function getToken(interactive: boolean): Promise<string | null> {
   const silent = await runFlow(cfg, true);
   if (silent) return silent.accessToken;
   if (!interactive) return null;
+
+  // Recién acá se muestra algo, y solo por el camino que puede prosperar. Si el
+  // probe dijo que este navegador o este cliente no sirven, se va derecho al
+  // respaldo en vez de abrir una ventana condenada a fallar.
+  if (probe.canPrompt) {
+    const managed = await requestManaged();
+    if (managed) return adoptManaged(managed);
+  }
 
   const fresh = await runFlow(cfg, false);
   return fresh?.accessToken ?? null;

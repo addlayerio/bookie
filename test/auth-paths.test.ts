@@ -17,17 +17,21 @@ interface StubOptions {
   manifestClientId?: string | null;
   /** Qué devuelve getAuthToken: un token, o null para simular que falla. */
   managedToken?: string | null;
-  /** Qué devuelve launchWebAuthFlow como URL de redirect. */
-  webRedirect?: (url: string) => string | null;
+  /** Mensaje de error de getAuthToken. Define si vale la pena insistir con UI. */
+  managedError?: string;
+  /** Qué devuelve launchWebAuthFlow. Recibe si el pedido mostraba UI o no. */
+  webRedirect?: (url: string, interactive: boolean) => string | null;
 }
 
 interface Calls {
   getAuthToken: number;
+  /** Cuántas veces se pidió getAuthToken MOSTRANDO una ventana. */
+  getAuthTokenInteractive: number;
   launchWebAuthFlow: number;
 }
 
 function installChromeStub(opts: StubOptions): Calls {
-  const calls: Calls = { getAuthToken: 0, launchWebAuthFlow: 0 };
+  const calls: Calls = { getAuthToken: 0, getAuthTokenInteractive: 0, launchWebAuthFlow: 0 };
   const store = new Map<string, unknown>();
   const runtime: Record<string, unknown> = {
     id: 'testext',
@@ -45,17 +49,20 @@ function installChromeStub(opts: StubOptions): Calls {
     runtime,
     identity: {
       getRedirectURL: () => 'https://testext.chromiumapp.org/',
-      getAuthToken: (_d: unknown, cb: (t: unknown) => void) => {
+      getAuthToken: (d: { interactive?: boolean }, cb: (t: unknown) => void) => {
         calls.getAuthToken++;
+        if (d.interactive) calls.getAuthTokenInteractive++;
         const token = opts.managedToken ?? null;
-        runtime.lastError = token ? undefined : { message: 'OAuth2 not granted or revoked.' };
+        runtime.lastError = token
+          ? undefined
+          : { message: opts.managedError ?? 'OAuth2 not granted or revoked.' };
         cb(token);
         runtime.lastError = undefined;
       },
       removeCachedAuthToken: (_d: unknown, cb: () => void) => cb(),
-      launchWebAuthFlow: (d: { url: string }, cb: (u: unknown) => void) => {
+      launchWebAuthFlow: (d: { url: string; interactive?: boolean }, cb: (u: unknown) => void) => {
         calls.launchWebAuthFlow++;
-        const redirect = opts.webRedirect?.(d.url) ?? null;
+        const redirect = opts.webRedirect?.(d.url, d.interactive === true) ?? null;
         runtime.lastError = redirect ? undefined : { message: 'User did not approve access.' };
         cb(redirect ?? undefined);
         runtime.lastError = undefined;
@@ -79,6 +86,16 @@ function installChromeStub(opts: StubOptions): Calls {
 function successfulWebRedirect(url: string): string {
   const state = new URL(url).searchParams.get('state')!;
   return `https://testext.chromiumapp.org/#access_token=web-token&expires_in=3600&state=${state}`;
+}
+
+/**
+ * Redirect que solo prospera mostrando UI.
+ *
+ * Es el caso realista de una sesión que hay que revalidar: `prompt=none` falla y
+ * solo el flujo interactivo consigue el token.
+ */
+function interactiveOnlyWebRedirect(url: string, interactive: boolean): string | null {
+  return interactive ? successfulWebRedirect(url) : null;
 }
 
 /** El módulo guarda estado entre llamadas, así que se recarga en cada test. */
@@ -156,6 +173,52 @@ describe('elección de camino', () => {
     const web = await freshAuth();
     await web.getToken(false);
     expect(await web.hasEverConnected()).toBe(true);
+  });
+
+  it('no abre una ventana condenada a fallar antes de usar el respaldo', async () => {
+    // El síntoma que motivó esto: se abría una ventana de Google que mostraba
+    // "Acceso bloqueado", el usuario la cerraba, y recién ahí aparecía la que
+    // funcionaba. El resultado era correcto pero parecía que estaba roto.
+    const calls = installChromeStub({
+      managedToken: null,
+      managedError: 'OAuth2 request failed: Service responded with error: "bad client id"',
+      webRedirect: interactiveOnlyWebRedirect,
+    });
+    const auth = await freshAuth();
+
+    expect(await auth.getToken(true)).toBe('web-token');
+    // Se probó en silencio, pero NUNCA se le mostró nada al usuario por ahí.
+    expect(calls.getAuthToken).toBe(1);
+    expect(calls.getAuthTokenInteractive).toBe(0);
+    expect(calls.launchWebAuthFlow).toBeGreaterThan(0);
+  });
+
+  it('sí insiste con ventana cuando solo falta que el usuario autorice', async () => {
+    // Distinto caso: el cliente está bien, nunca se autorizó. Ahí la ventana es
+    // exactamente lo que hace falta y saltearla rompería el camino bueno.
+    const calls = installChromeStub({
+      managedToken: null,
+      managedError: 'OAuth2 not granted or revoked.',
+      // El respaldo silencioso también falla: si prosperara, pedir UI sería
+      // innecesario y saltearla sería lo correcto.
+      webRedirect: interactiveOnlyWebRedirect,
+    });
+    const auth = await freshAuth();
+
+    await auth.getToken(true);
+    expect(calls.getAuthTokenInteractive).toBe(1);
+  });
+
+  it('nunca muestra ventana cuando el pedido no es interactivo', async () => {
+    const calls = installChromeStub({
+      managedToken: null,
+      managedError: 'OAuth2 not granted or revoked.',
+      webRedirect: () => null,
+    });
+    const auth = await freshAuth();
+
+    expect(await auth.getToken(false)).toBeNull();
+    expect(calls.getAuthTokenInteractive).toBe(0);
   });
 
   it('si fallan los dos caminos devuelve null sin explotar', async () => {

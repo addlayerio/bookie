@@ -89,6 +89,14 @@ camino 1 lo elimina de raíz.
 Mientras `oauth2.client_id` tenga el placeholder, el código lo rechaza y usa el
 respaldo. La extensión funciona igual; solo se sigue arrastrando la caducidad.
 
+**El camino 1 se prueba SIEMPRE en silencio primero.** Si `getAuthToken` no puede
+funcionar —cliente mal configurado, o un navegador que no trae las claves de API
+de Google, como Brave— pedirlo de forma interactiva le abre al usuario una
+pantalla de "Acceso bloqueado" que después se resuelve sola por el respaldo:
+parece que la extensión está rota cuando en realidad está funcionando. Solo se
+insiste con una ventana cuando el error dice que el cliente está bien y falta
+que el usuario autorice.
+
 ### Por qué el respaldo es "Aplicación web" y no "Extensión de Chrome"
 
 El tipo "Extensión de Chrome" va de la mano de `chrome.identity.getAuthToken`, y
@@ -385,7 +393,7 @@ agregue un filtro por padre en el HTTP.
 
 ## Tests
 
-130 tests, y **están verificados por mutación**: se rompió cada invariante a
+133 tests, y **están verificados por mutación**: se rompió cada invariante a
 propósito para confirmar que la suite lo detecta. Dos desempates pasaban
 vacuamente y por eso existe `test/ordering.test.ts`, que los ataca directo.
 

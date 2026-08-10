@@ -1,6 +1,6 @@
 {
   "name": "bookie",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Gestor de bookmarks como start page, con sync multi-maquina sobre Google Drive",
   "type": "module",
   "private": true,
