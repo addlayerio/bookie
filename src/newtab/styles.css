@@ -1072,3 +1072,35 @@ body.is-dragging {
 .panel[data-kind='frequent'] .bm {
   cursor: default;
 }
+
+/* ---------- Importación ---------- */
+
+.import-tree {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  max-height: 42vh;
+  overflow-y: auto;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.import-tree ul {
+  margin: 2px 0 8px;
+  padding-left: 16px;
+  color: var(--text-dim);
+  list-style: none;
+}
+
+.import-tree ul li::before {
+  content: '· ';
+  color: var(--text-faint);
+}
+
+.import-tree-meta {
+  color: var(--text-faint);
+}
+
+input[type='file'].dlg-input {
+  padding: 8px;
+  cursor: pointer;
+}

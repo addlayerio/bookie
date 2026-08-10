@@ -42,6 +42,8 @@ export interface SettingsContext {
   /** Cuántos registros de uso hay acumulados, para mostrar el peso del historial. */
   usageCount: number;
   clearUsage(): void;
+  /** Abre el diálogo de importación. */
+  openImport(): void;
 }
 
 export function renderSyncBadge(host: HTMLElement, status: SyncStatus, onOpen: () => void): void {
@@ -86,7 +88,7 @@ export function openSettings(ctx: SettingsContext): void {
     const detailsOpen = body.querySelector('details')?.open ?? false;
     body.replaceChildren();
 
-    body.append(header(status), devicesSection(ctx, status), usageSection(ctx));
+    body.append(header(status), devicesSection(ctx, status), importSection(ctx), usageSection(ctx));
 
     if (status.state === 'not-configured') body.append(setupBlock());
     if (status.state === 'expired') body.append(expiredNote());
@@ -192,6 +194,31 @@ function deviceRow(ctx: SettingsContext, device: RemoteDevice): HTMLElement {
   }
 
   return row;
+}
+
+/** Traer marcadores desde otro servicio. */
+function importSection(ctx: SettingsContext): HTMLElement {
+  const box = document.createElement('section');
+  box.className = 'settings-section';
+
+  const title = document.createElement('h3');
+  title.className = 'settings-section-title';
+  title.textContent = 'Importar';
+
+  const detail = document.createElement('p');
+  detail.className = 'settings-sub';
+  detail.textContent =
+    'Traé tus marcadores desde Papaly, Chrome, Firefox y otros. Antes de aplicar ' +
+    'nada se muestra qué se entendió del archivo.';
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn btn--ghost';
+  button.textContent = 'Importar marcadores…';
+  button.addEventListener('click', () => ctx.openImport());
+
+  box.append(title, detail, button);
+  return box;
 }
 
 /**

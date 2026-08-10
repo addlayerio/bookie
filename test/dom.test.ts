@@ -339,6 +339,7 @@ describe('pantalla de sincronización', () => {
       renameDevice: () => {},
       usageCount: 0,
       clearUsage: () => {},
+      openImport: () => {},
     });
     return document.querySelector('dialog')!;
   }

@@ -28,9 +28,9 @@ y la política de privacidad en [store/privacy-policy.md](store/privacy-policy.m
 | ✅ | Sync con Google Drive (`appDataFolder`) + panel de configuración |
 | ✅ | Barra de accesos directos, sincronizada y reordenable |
 | ✅ | Paneles automáticos: últimos usados y más usados |
+| ✅ | Importación desde Papaly, Chrome, Firefox y similares |
 | ⬜ | Agregar la pestaña actual (necesita popup + atajo de teclado) |
 | ⬜ | Deshacer borrado (op kind `undel`) |
-| ⬜ | Importador de Papaly |
 | ⬜ | Compactación del log |
 
 ## Configurar Google Drive
@@ -153,6 +153,44 @@ El drag & drop no usa la API nativa de HTML5 sino pointer events propios
 estilar, no reordena con animación y se comporta distinto en cada plataforma.
 El módulo es genérico — opera sobre atributos `data-*`, así que mueve bookmarks,
 categorías y tabs sin saber nada del dominio.
+
+## Importación
+
+Se lee el formato **Netscape Bookmark**, que es lo que exportan Papaly, Chrome,
+Firefox y prácticamente todos. La jerarquía mapea uno a uno:
+
+```
+<H3> de nivel 1  →  tablero
+<H3> de nivel 2  →  panel
+<A>              →  bookmark
+```
+
+Los orígenes viven en un registro ([import-sources.ts](src/core/import-sources.ts))
+y la pantalla los recorre sin conocer ninguno en particular: sumar uno mañana es
+agregar una entrada con su parser, sin tocar la interfaz ni el código que aplica
+los datos.
+
+**Se parsea con `DOMParser`, no con regex.** El formato es HTML mal formado a
+propósito —`<DT>` y `<p>` nunca se cierran— y las URLs traen `&`, `#` y comillas
+sin escapar. Dos detalles que cuestan caro si se ignoran:
+
+- `<DT>` **no** se auto-cierra ante `<DL>`, solo ante otro `<DT>`, así que el
+  `<DL>` de los hijos queda ADENTRO del `<DT>`, no como hermano.
+- Hay que usar `:scope >` al buscar el `<A>` de una entrada: sin eso, una carpeta
+  se lleva los bookmarks de todas sus subcarpetas y quedan duplicados.
+
+**El export de Papaly trae las tildes rotas**: declara UTF-8 pero escribe los
+bytes como Latin-1, así que "Diseño" llega como "DiseÃ±o". Se repara mapeando
+cada carácter de vuelta a su byte y decodificando en UTF-8 estricto. Ese
+`fatal: true` es la red de seguridad: si los bytes no son UTF-8 válido, se
+devuelve el original, de modo que un texto sano nunca se rompe por "repararlo".
+
+**Se crean tableros nuevos, no se fusiona.** Fusionar exige decidir qué es "el
+mismo panel" y cualquier criterio se equivoca en algún caso, mezclando datos de
+forma irreversible. Duplicar es visible y se arregla borrando.
+
+Antes de aplicar nada, el diálogo muestra qué se entendió del archivo: no hay
+forma de deshacer una importación de cientos de bookmarks.
 
 ## Estadísticas de uso
 
@@ -347,7 +385,7 @@ agregue un filtro por padre en el HTTP.
 
 ## Tests
 
-118 tests, y **están verificados por mutación**: se rompió cada invariante a
+130 tests, y **están verificados por mutación**: se rompió cada invariante a
 propósito para confirmar que la suite lo detecta. Dos desempates pasaban
 vacuamente y por eso existe `test/ordering.test.ts`, que los ataca directo.
 

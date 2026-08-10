@@ -1,11 +1,13 @@
 import { Store } from '../core/db';
 import { Mutations } from '../core/mutations';
 import { bookmarksOf, boards, categoriesOf, orphanBookmarks } from '../core/selectors';
+import type { ImportResult } from '../core/import-netscape';
 import { usageId, type CategoryKind, type Op, type State } from '../core/types';
 import { SyncManager } from '../sync/manager';
 import { confirmDialog, formDialog } from './ui/dialog';
 import { enableDragAndDrop, type DropResult } from './ui/dnd';
 import { closeMenu } from './ui/menu';
+import { openImport } from './ui/import';
 import { defaultDeviceName, openSettings, renderSyncBadge } from './ui/settings';
 import {
   PANEL_TYPES,
@@ -18,6 +20,8 @@ import {
 } from './ui/view';
 
 const ACTIVE_BOARD_KEY = 'bookie:activeBoard';
+/** En cuántas columnas se reparten los paneles importados. */
+const IMPORT_COLUMNS = 4;
 
 /**
  * Controlador de la start page.
@@ -102,6 +106,7 @@ class App {
       },
       usageCount: Object.keys(this.store.getState().uses).length,
       clearUsage: () => void this.clearAllUsage(),
+      openImport: () => openImport({ apply: (result) => this.applyImport(result) }),
     });
   }
 
@@ -174,6 +179,43 @@ class App {
         ),
       );
     }
+  }
+
+  /**
+   * Convierte lo importado en ops.
+   *
+   * Crea tableros NUEVOS en vez de fusionar con los existentes. Fusionar exige
+   * decidir qué es "el mismo panel" —¿por nombre? ¿ignorando mayúsculas?— y
+   * cualquier criterio se equivoca en algún caso, mezclando datos de forma que
+   * no se puede deshacer. Duplicar es visible y se arregla borrando.
+   *
+   * Los paneles se reparten en columnas para que no caigan todos apilados en la
+   * primera, que con veinte paneles sería inusable.
+   */
+  private async applyImport(result: ImportResult): Promise<number> {
+    let imported = 0;
+
+    for (const board of result.boards) {
+      const boardOp = await this.push((m, s) => m.addBoard(s, board.title));
+
+      for (const [index, category] of board.categories.entries()) {
+        const column = index % IMPORT_COLUMNS;
+        const catOp = await this.push((m, s) =>
+          m.addCategory(s, boardOp.eid, category.title, null, column),
+        );
+
+        for (const bookmark of category.bookmarks) {
+          await this.push((m, s) =>
+            m.addBookmark(s, catOp.eid, bookmark.url, bookmark.title),
+          );
+          imported++;
+        }
+      }
+    }
+
+    this.activeBoardId = null;
+    this.render();
+    return imported;
   }
 
   private async clearAllUsage(): Promise<void> {
