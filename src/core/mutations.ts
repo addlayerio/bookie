@@ -142,6 +142,18 @@ export class Mutations {
     return this.set('dev', deviceId, { name });
   }
 
+  /**
+   * Da de baja a OTRA máquina que dejó de sincronizar.
+   *
+   * `cutoff` es el `ts` más alto de sus ops que conoce quien la da de baja: lo
+   * que ella haya hecho después se ignora en todas partes (ver `effectiveOps`).
+   * Desde ese momento deja de bloquear la purga de lápidas.
+   */
+  retireDevice(deviceId: string, cutoff: number): SetOp {
+    const ts = this.clock.now();
+    return this.set('dev', deviceId, { retiredAt: ts, cutoff }, ts);
+  }
+
   // --- Accesos directos ---
 
   addShortcut(state: State, url: string, title: string): SetOp {
@@ -160,6 +172,24 @@ export class Mutations {
 
   deleteShortcut(eid: string): DelOp {
     return this.del('sc', eid);
+  }
+
+  // --- Pestañas estacionadas ---
+
+  /**
+   * Estaciona una pestaña con un id dado.
+   *
+   * El id lo decide quien arma la tanda (ver tabs/park.ts) y no esta fábrica:
+   * así, si dos pestañas nuevas procesan la misma tanda a la vez, escriben la
+   * misma entidad dos veces en vez de duplicarla.
+   */
+  parkTab(eid: string, fields: Pick<Fields, 'url' | 'title' | 'parkedAt' | 'group' | 'from'>): SetOp {
+    return this.set('tab', eid, fields);
+  }
+
+  /** Restaurarla o descartarla: en los dos casos deja de estar estacionada. */
+  dismissTab(eid: string): DelOp {
+    return this.del('tab', eid);
   }
 
   // --- Estadísticas de uso ---

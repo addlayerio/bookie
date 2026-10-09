@@ -5,6 +5,7 @@ import {
   type Bookmark,
   type Category,
   type CategoryKind,
+  type ParkedTab,
   type Shortcut,
   type State,
 } from './types';
@@ -185,4 +186,47 @@ export function counts(state: State): { boards: number; cats: number; bms: numbe
     cats: alive(Object.values(state.cats)).length,
     bms: alive(Object.values(state.bms)).length,
   };
+}
+
+// --- Pestañas estacionadas ---
+
+/** Una tanda: las pestañas que se cerraron juntas. */
+export interface TabGroup {
+  id: string;
+  /** Cuándo se estacionó la tanda. */
+  at: number;
+  /** Máquina donde estaban abiertas. */
+  from: string;
+  tabs: ParkedTab[];
+}
+
+/** Pestañas vivas, de la más reciente a la más vieja. */
+export function parkedTabs(state: State): ParkedTab[] {
+  return alive(Object.values(state.tabs ?? {})).sort(
+    (a, b) => b.parkedAt - a.parkedAt || (a.id < b.id ? -1 : 1),
+  );
+}
+
+/**
+ * Pestañas agrupadas por tanda, la más reciente primero.
+ *
+ * Dentro de la tanda se respeta el orden en que estaban: el id lleva la
+ * posición (ver tabs/park.ts), así que ordenar por id lo reconstruye.
+ */
+export function tabGroups(state: State, query = ''): TabGroup[] {
+  const q = query.trim().toLowerCase();
+  const groups = new Map<string, TabGroup>();
+
+  for (const tab of parkedTabs(state)) {
+    if (q && !tab.title.toLowerCase().includes(q) && !tab.url.toLowerCase().includes(q)) continue;
+    const group = groups.get(tab.group) ?? { id: tab.group, at: tab.parkedAt, from: tab.from, tabs: [] };
+    group.at = Math.max(group.at, tab.parkedAt);
+    group.tabs.push(tab);
+    groups.set(tab.group, group);
+  }
+
+  for (const group of groups.values()) {
+    group.tabs.sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
+  }
+  return [...groups.values()].sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
 }

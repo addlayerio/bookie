@@ -2,7 +2,16 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { confirmDialog, formDialog } from '../src/newtab/ui/dialog';
 import { defaultDeviceName, openSettings } from '../src/newtab/ui/settings';
-import { columnDropId, PANEL_TYPES, parseColumnDropId, renderBoard } from '../src/newtab/ui/view';
+import {
+  columnDropId,
+  groupLabel,
+  PANEL_TYPES,
+  parseColumnDropId,
+  renderBoard,
+  renderTabs,
+  renderTabsNav,
+} from '../src/newtab/ui/view';
+import { DEFAULT_TAB_SETTINGS, type TabSettings } from '../src/tabs/park';
 import type { Actions } from '../src/newtab/ui/view';
 import type { SyncManager, SyncStatus } from '../src/sync/manager';
 import { Device } from './device';
@@ -337,6 +346,8 @@ describe('pantalla de sincronización', () => {
       deviceId: 'a1b2c3',
       deviceName: (id) => names[id] ?? null,
       renameDevice: () => {},
+      isRetired: () => false,
+      retireDevice: () => {},
       usageCount: 0,
       clearUsage: () => {},
       openImport: () => {},
@@ -365,6 +376,9 @@ describe('pantalla de sincronización', () => {
           pulled: 0,
           pushed: 0,
           skipped: 0,
+          pruned: 0,
+          purged: 0,
+          retired: false,
           devices: [
             { id: 'a1b2c3', lastWrite: new Date().toISOString(), isSelf: true },
             { id: 'd4e5f6', lastWrite: new Date(Date.now() - 7_200_000).toISOString(), isSelf: false },
@@ -396,6 +410,9 @@ describe('pantalla de sincronización', () => {
         pulled: 0,
         pushed: 0,
         skipped: 0,
+        pruned: 0,
+        purged: 0,
+        retired: false,
         devices: [
           { id: 'a1b2c3', lastWrite: '', isSelf: true },
           { id: 'd4e5f6', lastWrite: '', isSelf: false },
@@ -530,5 +547,97 @@ describe('contabilización de aperturas', () => {
     const row = bookmarkRowIn(true);
     expect(row.dataset.dragKind).toBeUndefined();
     expect(row.dataset.bmId).toBeTruthy();
+  });
+});
+
+describe('pestañas estacionadas', () => {
+  const NOW = new Date(2026, 9, 9, 18, 0).getTime();
+
+  function parked(): Device {
+    const d = new Device('aaaa');
+    const fields = (url: string, at: number, group: string, from = 'aaaa') => ({
+      url,
+      title: url,
+      parkedAt: at,
+      group,
+      from,
+    });
+    d.do((m) => m.parkTab('tab_g1_0', fields('https://a.dev', NOW - 60_000, 'g1')));
+    d.tick(1).do((m) => m.parkTab('tab_g1_1', fields('https://b.dev', NOW - 60_000, 'g1')));
+    d.tick(1).do((m) => m.parkTab('tab_g2_0', fields('https://c.dev', NOW - 26 * 3_600_000, 'g2', 'bbbb')));
+    d.tick(1).do((m) => m.nameDevice('bbbb', 'Laptop'));
+    return d;
+  }
+
+  function render(d: Device, query = ''): HTMLElement {
+    const host = document.createElement('main');
+    renderTabs(
+      host,
+      d.state,
+      { deviceId: 'aaaa', deviceName: (id) => d.state.devs[id]?.name ?? null, autoEnabled: true, query, now: NOW },
+      noopActions,
+    );
+    return host;
+  }
+
+  it('una sección por tanda, con cuándo y desde qué máquina', () => {
+    const titles = [...render(parked()).querySelectorAll('.tabs-group .panel-title')].map((t) => t.textContent);
+    expect(titles[0]).toMatch(/^Hoy /);
+    expect(titles[1]).toMatch(/^Ayer .* · en Laptop$/);
+  });
+
+  it('cada fila es un link a la página, identificado para restaurarla', () => {
+    const rows = render(parked()).querySelectorAll<HTMLElement>('.tab');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]!.dataset.tabId).toBe('tab_g1_0');
+    expect(rows[0]!.querySelector<HTMLAnchorElement>('.tab-link')!.href).toBe('https://a.dev/');
+    // No se arrastra: no hay nada que reordenar.
+    expect(rows[0]!.dataset.dragKind).toBeUndefined();
+  });
+
+  it('la búsqueda filtra y avisa si no queda nada', () => {
+    expect(render(parked(), 'c.dev').querySelectorAll('.tab')).toHaveLength(1);
+    expect(render(parked(), 'zzz').querySelector('.tabs-blank')).toBeTruthy();
+  });
+
+  it('el sidebar muestra cuántas hay', () => {
+    const host = document.createElement('nav');
+    renderTabsNav(host, parked().state, false, noopActions);
+    expect(host.querySelector('.tabs-nav-count')!.textContent).toBe('3');
+  });
+
+  it('las etiquetas de tiempo: hoy, ayer, fecha', () => {
+    expect(groupLabel(NOW - 60_000, NOW)).toMatch(/^Hoy \d\d:\d\d$/);
+    expect(groupLabel(NOW - 20 * 3_600_000, NOW)).toMatch(/^Ayer /);
+    expect(groupLabel(NOW - 5 * 24 * 3_600_000, NOW)).toMatch(/^4 oct /);
+  });
+
+  it('la configuración guarda lo que se cambia', () => {
+    let saved: TabSettings = DEFAULT_TAB_SETTINGS;
+    openSettings({
+      manager: {
+        getStatus: () => ({ state: 'idle', lastSync: null, lastError: null, lastResult: null }),
+        onChange: () => () => {},
+      } as unknown as SyncManager,
+      deviceId: 'a1b2c3',
+      deviceName: () => null,
+      renameDevice: () => {},
+      isRetired: () => false,
+      retireDevice: () => {},
+      usageCount: 0,
+      clearUsage: () => {},
+      openImport: () => {},
+      tabs: { current: () => saved, save: (next) => (saved = next) },
+    });
+    const dlg = document.querySelector('dialog')!;
+
+    const auto = dlg.querySelector<HTMLInputElement>('input[name="tabs-auto"]')!;
+    auto.checked = true;
+    auto.dispatchEvent(new Event('change'));
+    const keep = dlg.querySelector<HTMLTextAreaElement>('textarea[name="tabs-keep"]')!;
+    keep.value = 'https://www.Meet.google.com/abc\n\nmail.google.com';
+    keep.dispatchEvent(new Event('change'));
+
+    expect(saved).toEqual({ auto: true, idleMinutes: 120, keep: ['meet.google.com', 'mail.google.com'] });
   });
 });

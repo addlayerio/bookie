@@ -1,9 +1,28 @@
 import { Store } from '../core/db';
 import { Mutations } from '../core/mutations';
-import { bookmarksOf, boards, categoriesOf, orphanBookmarks } from '../core/selectors';
+import {
+  bookmarksOf,
+  boards,
+  categoriesOf,
+  isAutoPanel,
+  orphanBookmarks,
+  parkedTabs,
+  tabGroups,
+} from '../core/selectors';
 import type { ImportResult } from '../core/import-netscape';
 import { usageId, type CategoryKind, type Op, type State } from '../core/types';
 import { SyncManager } from '../sync/manager';
+import {
+  hasNewBatch,
+  loadTabSettings,
+  makeBatch,
+  parkable,
+  saveTabSettings,
+  tabEntityId,
+  takeBatches,
+  type ParkBatch,
+  type TabSettings,
+} from '../tabs/park';
 import { confirmDialog, formDialog } from './ui/dialog';
 import { enableDragAndDrop, type DropResult } from './ui/dnd';
 import { closeMenu } from './ui/menu';
@@ -16,10 +35,17 @@ import {
   renderBoardList,
   renderShortcuts,
   renderStats,
+  renderTabs,
+  renderTabsNav,
   type Actions,
 } from './ui/view';
 
 const ACTIVE_BOARD_KEY = 'bookie:activeBoard';
+/** Qué se ve a la derecha: un tablero o las pestañas estacionadas. */
+const VIEW_KEY = 'bookie:view';
+
+/** Fuera de la extensión (dev server) no hay pestañas que manejar. */
+const hasTabsApi = typeof chrome !== 'undefined' && Boolean(chrome.tabs && chrome.storage);
 /** En cuántas columnas se reparten los paneles importados. */
 const IMPORT_COLUMNS = 4;
 
@@ -36,9 +62,12 @@ class App {
   /** Opcional: el tablero se dibuja antes de que el sync exista. */
   private sync?: SyncManager;
   private activeBoardId: string | null = null;
+  private view: 'board' | 'tabs' = 'board';
+  private tabSettings: TabSettings | null = null;
   private query = '';
 
   private readonly $boards = document.getElementById('boards') as HTMLElement;
+  private readonly $tabsNav = document.getElementById('tabs-nav') as HTMLElement;
   private readonly $board = document.getElementById('board') as HTMLElement;
   private readonly $search = document.getElementById('search') as HTMLInputElement;
   private readonly $stats = document.getElementById('board-stats') as HTMLElement;
@@ -53,6 +82,7 @@ class App {
     this.mut = new Mutations(this.store.deviceId, this.store.clock);
 
     this.activeBoardId = localStorage.getItem(ACTIVE_BOARD_KEY);
+    this.view = localStorage.getItem(VIEW_KEY) === 'tabs' ? 'tabs' : 'board';
 
     this.$search.addEventListener('input', () => {
       this.query = this.$search.value;
@@ -69,12 +99,39 @@ class App {
     enableDragAndDrop(document.body, (r) => void this.onDrop(r));
     document.addEventListener('keydown', (ev) => this.onKey(ev));
 
+    if (await this.store.takeRetiredNotice()) {
+      void confirmDialog({
+        title: 'Esta computadora se restauró desde la nube',
+        message:
+          'Otra computadora la había dado de baja por inactividad, así que se ' +
+          'reconstruyó con lo que hay en Google Drive. Los cambios hechos acá que ' +
+          'no se habían subido antes de la baja se perdieron.',
+        confirmLabel: 'Entendido',
+      });
+    }
+
     // Los clicks de la sesión anterior se convierten en ops ANTES de pintar,
     // así los paneles automáticos ya salen al día en el primer render.
     await this.flushPendingUsage();
 
+    // Lo que el worker estacionó mientras no había ninguna pestaña nueva abierta.
+    await this.drainParkedBatches();
+
     // Se pinta antes de tocar la red: el new tab nunca espera a Drive.
     this.render();
+
+    if (hasTabsApi) {
+      void loadTabSettings().then((settings) => {
+        this.tabSettings = settings;
+        if (this.view === 'tabs') this.render();
+      });
+      // El worker puede estacionar con esta pestaña abierta: se refleja en vivo.
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && hasNewBatch(changes)) {
+          void this.drainParkedBatches().then(() => this.render());
+        }
+      });
+    }
 
     const sync = new SyncManager(this.store);
     this.sync = sync;
@@ -82,7 +139,8 @@ class App {
     // Cuando llegan ops de otra máquina el estado ya cambió, así que hay que
     // volver a dibujar el tablero, no solo el indicador.
     sync.onChange((status) => {
-      if (status.state === 'idle' && (status.lastResult?.pulled ?? 0) > 0) this.render();
+      if (status.lastResult?.retired) void this.restartAfterRetirement();
+      else if (status.state === 'idle' && (status.lastResult?.pulled ?? 0) > 0) this.render();
     });
     this.paintSyncBadge();
     void this.ensureDeviceName().then(() => sync.start());
@@ -104,7 +162,18 @@ class App {
       renameDevice: (name) => {
         void this.push((m) => m.nameDevice(this.store.deviceId, name));
       },
+      isRetired: (id) => typeof this.store.getState().devs[id]?.cutoff === 'number',
+      retireDevice: (id) => void this.retireDevice(id),
       usageCount: Object.keys(this.store.getState().uses).length,
+      tabs: this.tabSettings
+        ? {
+            current: () => this.tabSettings!,
+            save: (next) => {
+              this.tabSettings = next;
+              void saveTabSettings(next).then(() => this.render());
+            },
+          }
+        : undefined,
       clearUsage: () => void this.clearAllUsage(),
       openImport: () => openImport({ apply: (result) => this.applyImport(result) }),
     });
@@ -128,6 +197,7 @@ class App {
    */
   private trackClicks(): void {
     document.addEventListener('click', (ev) => {
+      if (this.onTabClick(ev)) return;
       const link = (ev.target as HTMLElement)?.closest<HTMLAnchorElement>('.bm-link');
       const row = (ev.target as HTMLElement)?.closest<HTMLElement>('.bm');
       const id = row?.dataset.bmId;
@@ -145,6 +215,54 @@ class App {
         window.location.href = link.href;
       });
     });
+  }
+
+  /**
+   * Restaurar una pestaña estacionada es abrir su link: la entidad se descarta
+   * y se navega. Mismo cuidado que con los bookmarks: el `del` se escribe ANTES
+   * de navegar, porque la navegación destruye este documento.
+   */
+  private onTabClick(ev: MouseEvent): boolean {
+    const link = (ev.target as HTMLElement)?.closest<HTMLAnchorElement>('.tab-link');
+    const id = (ev.target as HTMLElement)?.closest<HTMLElement>('.tab')?.dataset.tabId;
+    if (!link || !id) return false;
+
+    const opensElsewhere = ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0;
+    if (opensElsewhere) {
+      void this.push((m) => m.dismissTab(id)).then(() => this.render());
+      return true;
+    }
+
+    ev.preventDefault();
+    void this.push((m) => m.dismissTab(id)).then(() => {
+      window.location.href = link.href;
+    });
+    return true;
+  }
+
+  /** Convierte en ops las tandas que dejó el worker. */
+  private async drainParkedBatches(): Promise<void> {
+    if (!hasTabsApi) return;
+    try {
+      for (const batch of await takeBatches()) await this.applyBatch(batch);
+    } catch (error) {
+      console.warn('[bookie] no se pudieron leer las pestañas estacionadas', error);
+    }
+  }
+
+  private async applyBatch(batch: ParkBatch): Promise<void> {
+    const from = this.store.deviceId;
+    for (const [index, tab] of batch.tabs.entries()) {
+      await this.push((m) =>
+        m.parkTab(tabEntityId(batch.id, index), {
+          url: tab.url,
+          title: tab.title,
+          parkedAt: batch.at,
+          group: batch.id,
+          from,
+        }),
+      );
+    }
   }
 
   private async countOpen(bookmarkId: string): Promise<void> {
@@ -239,6 +357,102 @@ class App {
   }
 
   /**
+   * Estaciona ahora todas las pestañas abiertas que se puedan, en todas las
+   * ventanas, menos esta. Las ops se escriben ANTES de cerrar nada: si algo
+   * falla a mitad de camino, sobra una pestaña abierta, no falta una.
+   */
+  private async parkOpenTabs(): Promise<void> {
+    if (!hasTabsApi) return;
+    const settings = this.tabSettings ?? (await loadTabSettings());
+    const current = await chrome.tabs.getCurrent();
+    const now = Date.now();
+    const victims = (await chrome.tabs.query({})).filter(
+      (tab) => tab.id !== current?.id && parkable(tab, settings, now, { ignoreIdle: true }),
+    );
+    if (victims.length === 0) {
+      await confirmDialog({
+        title: 'Nada para estacionar',
+        message: 'No hay pestañas abiertas que se puedan estacionar: las fijadas, las que suenan y las que no son páginas web se dejan siempre.',
+        confirmLabel: 'Entendido',
+      });
+      return;
+    }
+
+    await this.applyBatch(makeBatch(victims, now));
+    await chrome.tabs.remove(victims.flatMap((tab) => (tab.id === undefined ? [] : [tab.id])));
+    this.render();
+  }
+
+  /** Pasa una pestaña estacionada a un panel, como bookmark. */
+  private async saveTabAsBookmark(id: string): Promise<void> {
+    const state = this.store.getState();
+    const tab = state.tabs?.[id];
+    if (!tab) return;
+
+    const options = boards(state).flatMap((board) =>
+      categoriesOf(state, board.id)
+        .filter((cat) => !isAutoPanel(cat))
+        .map((cat) => ({ value: cat.id, label: `${board.title} › ${cat.title || 'Sin título'}` })),
+    );
+    if (options.length === 0) {
+      await confirmDialog({
+        title: 'No hay paneles',
+        message: 'Creá un panel en algún tablero para poder guardar marcadores.',
+        confirmLabel: 'Entendido',
+      });
+      return;
+    }
+
+    const data = await formDialog({
+      title: 'Guardar como marcador',
+      fields: [
+        { name: 'title', label: 'Título', value: tab.title, required: true },
+        { name: 'catId', label: 'Panel', type: 'select', value: options[0]!.value, options },
+      ],
+      submitLabel: 'Guardar',
+    });
+    if (!data?.catId) return;
+
+    await this.push((m, s) => m.addBookmark(s, data.catId!, tab.url, data.title?.trim() || tab.title));
+    await this.push((m) => m.dismissTab(id));
+    this.render();
+  }
+
+  /**
+   * Da de baja otra máquina que dejó de sincronizar.
+   *
+   * El corte es lo último suyo que esta conoce: lo que haya hecho después y no
+   * llegó a subir se descarta en todas partes. Por eso se confirma.
+   */
+  private async retireDevice(deviceId: string): Promise<void> {
+    const name = this.store.getState().devs[deviceId]?.name || 'esa computadora';
+    const ok = await confirmDialog({
+      title: 'Olvidar computadora',
+      message:
+        `"${name}" no sincroniza hace más de un mes y eso impide limpiar el ` +
+        'historial de las demás. Si la volvés a usar, se va a restaurar desde la ' +
+        'nube y va a perder lo que tenga sin subir.',
+      confirmLabel: 'Olvidar',
+      danger: true,
+    });
+    if (!ok) return;
+
+    const cutoff = (await this.store.allOps())
+      .filter((op) => op.dev === deviceId)
+      .reduce((max, op) => Math.max(max, op.ts), 0);
+    await this.push((m) => m.retireDevice(deviceId, cutoff));
+  }
+
+  /**
+   * Otra máquina dio de baja a esta: se borra todo y se recarga con una
+   * identidad nueva, que se reconstruye desde Drive en el próximo sync.
+   */
+  private async restartAfterRetirement(): Promise<void> {
+    await this.store.wipeAfterRetirement();
+    window.location.reload();
+  }
+
+  /**
    * Bautiza esta máquina la primera vez, para que la pantalla de sync muestre
    * "Chrome en Linux" y no un id hexadecimal. El usuario después lo cambia.
    */
@@ -274,9 +488,31 @@ class App {
     }
     if (this.activeBoardId) localStorage.setItem(ACTIVE_BOARD_KEY, this.activeBoardId);
 
-    this.$addCategory.disabled = this.activeBoardId === null;
+    localStorage.setItem(VIEW_KEY, this.view);
+    const tabsView = this.view === 'tabs';
+
     renderShortcuts(this.$shortcuts, state, this.actions);
-    renderBoardList(this.$boards, state, this.activeBoardId, this.actions);
+    renderTabsNav(this.$tabsNav, state, tabsView, this.actions);
+    renderBoardList(this.$boards, state, tabsView ? null : this.activeBoardId, this.actions);
+    this.$addCategory.hidden = tabsView;
+
+    if (tabsView) {
+      renderTabs(
+        this.$board,
+        state,
+        {
+          deviceId: this.store.deviceId,
+          deviceName: (id) => state.devs[id]?.name || null,
+          autoEnabled: this.tabSettings?.auto ?? null,
+          query: this.query,
+        },
+        this.actions,
+      );
+      this.$stats.textContent = `${parkedTabs(state).length} pestañas estacionadas`;
+      return;
+    }
+
+    this.$addCategory.disabled = this.activeBoardId === null;
     renderBoard(this.$board, state, this.activeBoardId, this.query, this.actions);
     renderStats(this.$stats, state, this.activeBoardId);
   }
@@ -329,7 +565,57 @@ class App {
   private readonly actions: Actions = {
     selectBoard: (id) => {
       this.activeBoardId = id;
+      this.view = 'board';
       this.render();
+    },
+
+    selectTabs: () => {
+      this.view = 'tabs';
+      this.render();
+    },
+
+    parkOpenTabs: () => void this.parkOpenTabs(),
+
+    restoreGroup: (groupId) => {
+      void (async () => {
+        const group = tabGroups(this.store.getState()).find((g) => g.id === groupId);
+        if (!group || !hasTabsApi) return;
+        for (const tab of group.tabs) {
+          await chrome.tabs.create({ url: tab.url, active: false });
+          await this.push((m) => m.dismissTab(tab.id));
+        }
+        this.render();
+      })();
+    },
+
+    dismissGroup: (groupId) => {
+      void (async () => {
+        const group = tabGroups(this.store.getState()).find((g) => g.id === groupId);
+        if (!group) return;
+        const ok = await confirmDialog({
+          title: 'Descartar pestañas',
+          message: `Se descartan ${group.tabs.length} pestaña(s) estacionadas, sin volver a abrirlas.`,
+          confirmLabel: 'Descartar',
+          danger: true,
+        });
+        if (!ok) return;
+        for (const tab of group.tabs) await this.push((m) => m.dismissTab(tab.id));
+        this.render();
+      })();
+    },
+
+    dismissTab: (id) => {
+      void this.push((m) => m.dismissTab(id)).then(() => this.render());
+    },
+
+    saveTabAsBookmark: (id) => void this.saveTabAsBookmark(id),
+
+    openTabSettings: () => {
+      void (async () => {
+        if (hasTabsApi && !this.tabSettings) this.tabSettings = await loadTabSettings();
+        this.openSettingsPanel();
+        document.querySelector('.settings-tabs')?.scrollIntoView({ block: 'center' });
+      })();
     },
 
     addBoard: () => {

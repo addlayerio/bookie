@@ -10,9 +10,12 @@ import {
   columnCount,
   counts,
   orphanBookmarks,
+  parkedTabs,
   searchBookmarks,
+  tabGroups,
+  type TabGroup,
 } from '../../core/selectors';
-import type { Bookmark, Category, State } from '../../core/types';
+import type { Bookmark, Category, ParkedTab, State } from '../../core/types';
 import { makeEditable } from './inline';
 import { openMenu } from './menu';
 
@@ -72,6 +75,14 @@ export interface Actions {
   editBookmark(id: string): void;
   deleteBookmark(id: string): void;
   rescueOrphans(boardId: string): void;
+
+  selectTabs(): void;
+  parkOpenTabs(): void;
+  restoreGroup(groupId: string): void;
+  dismissGroup(groupId: string): void;
+  dismissTab(id: string): void;
+  saveTabAsBookmark(id: string): void;
+  openTabSettings(): void;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -470,4 +481,147 @@ function blankState(actions: Actions): HTMLElement {
   btn.addEventListener('click', () => actions.addBoard());
   box.append(btn);
   return box;
+}
+
+// --- Pestañas estacionadas ---
+
+/**
+ * Entrada fija del sidebar, arriba de los tableros.
+ *
+ * No es un tablero del modelo: no se renombra, no se borra ni se arrastra. Por
+ * eso se dibuja aparte y no dentro de la lista de tableros.
+ */
+export function renderTabsNav(host: HTMLElement, state: State, active: boolean, actions: Actions): void {
+  const row = el('div', `board-item tabs-nav${active ? ' is-active' : ''}`);
+  row.append(el('span', 'board-item-label', 'Pestañas'));
+  const count = parkedTabs(state).length;
+  if (count > 0) row.append(el('span', 'tabs-nav-count', String(count)));
+  row.addEventListener('click', () => actions.selectTabs());
+  host.replaceChildren(row);
+}
+
+export interface TabsViewContext {
+  deviceId: string;
+  deviceName(id: string): string | null;
+  /** null mientras no se sabe (la configuración se lee async). */
+  autoEnabled: boolean | null;
+  query: string;
+  now?: number;
+}
+
+export function renderTabs(host: HTMLElement, state: State, ctx: TabsViewContext, actions: Actions): void {
+  host.classList.add('columns--search');
+
+  const head = el('div', 'tabs-head');
+  const intro = el('div', 'tabs-intro');
+  intro.append(el('h2', 'tabs-title', 'Pestañas estacionadas'));
+  intro.append(
+    el(
+      'p',
+      'tabs-sub',
+      ctx.autoEnabled === false
+        ? 'Se cerraron en el navegador y quedaron acá. Hacé click para volver a abrirlas.'
+        : 'Las que no usás se cierran solas y quedan acá. Hacé click para volver a abrirlas.',
+    ),
+  );
+  head.append(intro);
+
+  const tools = el('div', 'tabs-tools');
+  const park = el('button', 'btn btn--primary', 'Estacionar las abiertas');
+  park.type = 'button';
+  park.title = 'Cierra todas las pestañas abiertas menos esta, las fijadas y las que suenan';
+  park.addEventListener('click', () => actions.parkOpenTabs());
+  const config = el('button', 'btn', ctx.autoEnabled === false ? 'Activar automático…' : 'Configurar…');
+  config.type = 'button';
+  config.addEventListener('click', () => actions.openTabSettings());
+  tools.append(config, park);
+  head.append(tools);
+
+  const groups = tabGroups(state, ctx.query);
+  const body: HTMLElement[] = [head];
+
+  if (groups.length === 0) {
+    body.push(
+      el(
+        'p',
+        'blank tabs-blank',
+        ctx.query.trim() ? 'Ninguna pestaña estacionada coincide.' : 'No hay pestañas estacionadas.',
+      ),
+    );
+  }
+  for (const group of groups) body.push(tabGroupPanel(group, ctx, actions));
+
+  host.replaceChildren(...body);
+}
+
+function tabGroupPanel(group: TabGroup, ctx: TabsViewContext, actions: Actions): HTMLElement {
+  const panel = el('section', 'panel panel--wide tabs-group');
+  const head = el('header', 'panel-head tabs-group-head');
+
+  const where = group.from && group.from !== ctx.deviceId
+    ? ` · en ${ctx.deviceName(group.from) ?? 'otra computadora'}`
+    : '';
+  head.append(
+    el('h3', 'panel-title', `${groupLabel(group.at, ctx.now ?? Date.now())}${where}`),
+    el('span', 'panel-count', `${group.tabs.length} pestaña${group.tabs.length === 1 ? '' : 's'}`),
+  );
+
+  const restore = el('button', 'btn btn--tiny', 'Restaurar todas');
+  restore.type = 'button';
+  restore.addEventListener('click', () => actions.restoreGroup(group.id));
+  const dismiss = el('button', 'btn btn--tiny', 'Descartar');
+  dismiss.type = 'button';
+  dismiss.addEventListener('click', () => actions.dismissGroup(group.id));
+  head.append(restore, dismiss);
+  panel.append(head);
+
+  const body = el('div', 'panel-body');
+  for (const tab of group.tabs) body.append(tabRow(tab, actions));
+  panel.append(body);
+  return panel;
+}
+
+function tabRow(tab: ParkedTab, actions: Actions): HTMLElement {
+  const row = el('div', 'bm tab');
+  row.dataset.tabId = tab.id;
+
+  const link = el('a', 'bm-link tab-link');
+  link.href = tab.url;
+  link.title = tab.url;
+  link.draggable = false;
+  link.append(
+    faviconNode(tab.url, tab.title),
+    el('span', 'bm-title', tab.title || tab.url),
+    el('span', 'tab-host', hostLabel(tab.url)),
+  );
+  row.append(link);
+
+  const tools = el('span', 'bm-actions');
+  tools.append(
+    iconButton('★', 'Guardar como marcador', () => actions.saveTabAsBookmark(tab.id)),
+    iconButton('×', 'Descartar', () => actions.dismissTab(tab.id)),
+  );
+  row.append(tools);
+  return row;
+}
+
+function hostLabel(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+/** "Hoy 14:30", "Ayer 09:10", "12 oct 18:00". */
+export function groupLabel(at: number, now: number): string {
+  const date = new Date(at);
+  const time = date.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+  const dayMs = 24 * 60 * 60 * 1000;
+  if (at >= startOfToday.getTime()) return `Hoy ${time}`;
+  if (at >= startOfToday.getTime() - dayMs) return `Ayer ${time}`;
+  const day = date.toLocaleDateString('es', { day: 'numeric', month: 'short' }).replace('.', '');
+  return `${day} ${time}`;
 }

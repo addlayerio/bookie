@@ -14,10 +14,10 @@ Bookie
 
 ## Descripción breve
 
-Máximo 132 caracteres. Esta usa 117:
+Máximo 132 caracteres. Esta usa 129 (es la misma del `manifest.json`):
 
 ```
-Reemplaza la pestaña nueva por un tablero de marcadores en categorías, con sincronización opcional a tu Google Drive.
+Reemplaza la pestaña nueva por un tablero de marcadores y guarda ahí las pestañas que no usás. Sincronización opcional con Drive.
 ```
 
 ## Descripción detallada
@@ -43,6 +43,18 @@ QUÉ PODÉS HACER
 • Distinguir categorías por color
 • Ver el ícono de cada sitio, tomado del caché local del navegador
 
+PESTAÑAS ESTACIONADAS
+
+Si abrís más pestañas de las que podés manejar, Bookie las ordena por vos. Las
+que no usás hace un rato se cierran y quedan en "Pestañas", arriba de tus
+tableros, agrupadas por el momento en que se cerraron. Un click las vuelve a
+abrir; otro las guarda como marcador.
+
+• Vos elegís después de cuánto tiempo sin usarlas (o lo hacés a mano, con un botón)
+• Nunca se tocan la pestaña activa, las fijadas ni las que reproducen sonido
+• Podés indicar sitios que no se cierran nunca
+• Viene desactivado: no se cierra nada hasta que lo actives
+
 SINCRONIZACIÓN OPCIONAL
 
 Si trabajás en más de una computadora, podés conectar tu cuenta de Google y tener
@@ -62,7 +74,9 @@ PRIVACIDAD
 
 • Sin analítica, sin telemetría, sin publicidad, sin rastreadores
 • No se recolecta ningún dato: el desarrollador no tiene servidores
-• No se lee tu historial de navegación ni el contenido de las páginas
+• No se lee tu historial de navegación ni el contenido de las páginas. Para
+  estacionar pestañas se mira la dirección, el título y hace cuánto no usás cada
+  pestaña abierta, y solo se guardan las que se estacionan
 • Los íconos salen del caché de Chrome, no se le piden a ningún servicio externo
 ```
 
@@ -97,16 +111,24 @@ es que la sincronización parezca una segunda finalidad; por eso el texto la
 presenta como parte de la misma.
 
 ```
-Bookie tiene una única finalidad: organizar y dar acceso a los marcadores del
-usuario desde la página de pestaña nueva.
+Bookie tiene una única finalidad: organizar y dar acceso, desde la página de
+pestaña nueva, a las páginas web que el usuario quiere conservar.
 
 Reemplaza esa página por un tablero donde los marcadores se agrupan en
 categorías, se reordenan arrastrando y se buscan al escribir.
 
+Las pestañas estacionadas son la misma finalidad aplicada a las páginas que el
+usuario tiene abiertas: las que no usa se cierran y se conservan en ese mismo
+tablero, desde donde se reabren o se convierten en marcadores.
+
 La sincronización opcional con Google Drive no es una finalidad aparte: existe
-para que esos mismos marcadores estén disponibles cuando el usuario usa más de
-una computadora. No agrega funciones ajenas a la organización de marcadores.
+para que esos mismos datos estén disponibles cuando el usuario usa más de una
+computadora.
 ```
+
+> El riesgo con las pestañas es que parezcan una segunda finalidad. Por eso el
+> texto las presenta como lo mismo que los marcadores —páginas que el usuario
+> conserva— y no como "gestión de pestañas" a secas.
 
 ## Justificación del uso de código remoto
 
@@ -165,6 +187,25 @@ acceso a su propia carpeta de datos. La función viene desactivada y solo se usa
 si el usuario la habilita.
 ```
 
+### `tabs`
+
+```
+Permite estacionar pestañas: leer la dirección, el título y el momento de último
+uso de las pestañas abiertas para cerrar las que el usuario no usa hace más del
+tiempo que eligió, y conservarlas en su tablero para reabrirlas. La función viene
+desactivada. No se lee el contenido de las páginas ni el historial, y solo se
+guardan las pestañas que efectivamente se estacionan.
+```
+
+### `alarms`
+
+```
+Revisa una vez por minuto si hay pestañas que llevan sin usarse más del tiempo
+elegido por el usuario. Sin una alarma, el estacionamiento automático solo podría
+ocurrir al abrir una pestaña nueva. Si la función está desactivada, la revisión
+termina sin hacer nada.
+```
+
 ### `host_permissions` — `https://www.googleapis.com/` y `https://oauth2.googleapis.com/`
 
 ```
@@ -196,9 +237,9 @@ Sobre qué datos maneja, declarar con honestidad:
 
 | Categoría | ¿Aplica? | Aclaración a incluir |
 |---|---|---|
-| Contenido de sitios web | Sí | Direcciones y títulos que el usuario elige guardar como marcadores. Quedan en su equipo y, si lo activa, en su propio Drive. |
+| Contenido de sitios web | Sí | Direcciones y títulos que el usuario elige guardar como marcadores, y los de las pestañas que se estacionan. Quedan en su equipo y, si lo activa, en su propio Drive. |
 | Información de autenticación | Sí | Un token de acceso de Google guardado localmente, solo si activa la sincronización. Nunca se envía a nadie más que a Google. |
-| Historial de navegación | **No** | La extensión no lee el historial. Solo conoce lo que el usuario guarda a mano. |
+| Historial de navegación | **Sí** | No se lee el historial del navegador. Pero para estacionar pestañas se consulta la dirección, el título y el último uso de las pestañas abiertas, y se guardan las que se cierran. Declararlo como "No" sería falso. |
 | Información personal identificable | **No** | — |
 | Ubicación, salud, finanzas, comunicaciones | **No** | — |
 
@@ -221,7 +262,7 @@ Las que más ayudan a que aprueben, en orden:
 3. **La búsqueda con resultados** filtrados.
 4. **El panel de sincronización conectado** — refuerza que los datos van al Drive
    del usuario. Tapá el ID de tu computadora si te incomoda.
-5. **El sidebar con varios tableros**.
+5. **Las pestañas estacionadas**, agrupadas por tanda.
 
 Para tomarlas: abrí una pestaña nueva, poné la ventana en 1280×800 y capturá solo
 el contenido de la página, sin la barra de Chrome.
@@ -235,6 +276,8 @@ el contenido de la página, sin la barra de Chrome.
 - [ ] Justificación de `favicon`
 - [ ] Justificación de `identity`
 - [ ] Justificación de `storage`
+- [ ] Justificación de `tabs`
+- [ ] Justificación de `alarms`
 - [ ] Justificación de `unlimitedStorage`
 - [ ] Justificación del permiso de host
 - [ ] Justificación de código remoto → **No utilizo código remoto**
@@ -250,7 +293,10 @@ el contenido de la página, sin la barra de Chrome.
 - [ ] Versión del `manifest.json` incrementada respecto del envío anterior
 - [ ] `npm run package` corrido después del último cambio
 - [ ] Al menos una captura de 1280×800
-- [ ] Las cinco justificaciones de permiso pegadas
+- [ ] Las siete justificaciones de permiso pegadas
+- [ ] Ficha y descripción actualizadas con las pestañas estacionadas
+- [ ] Formulario de uso de datos: **Historial de navegación → Sí**
+- [ ] Política de privacidad re-hospedada (cambió con las pestañas)
 - [ ] Visibilidad en **No listada**
 - [x] **ID asignado por la Store:** `kpefiblmcpjjmgiimkkenbcpdbhokelj`
 - [ ] Agregar `https://kpefiblmcpjjmgiimkkenbcpdbhokelj.chromiumapp.org/` a los

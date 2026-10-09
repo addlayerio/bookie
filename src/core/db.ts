@@ -7,6 +7,7 @@ const DB_NAME = 'bookie';
 const DB_VERSION = 1;
 const STATE_KEY = 'current';
 const PENDING_USAGE_KEY = 'pendingUsage';
+const RETIRED_NOTICE_KEY = 'notice:retired';
 
 /** Clicks contabilizados que todavía no se convirtieron en ops. */
 export type PendingUsage = Record<string, { n: number; last: number }>;
@@ -157,6 +158,53 @@ export class Store {
     void tx.objectStore('state').put(this.state, STATE_KEY);
     void tx.objectStore('meta').put(this.clock.lastTs, 'lastTs');
     await tx.done;
+  }
+
+  /**
+   * Deja las ops de una máquina exactamente como `ops`: agrega las nuevas y
+   * borra las que ya no están.
+   *
+   * Es lo que hace visible la compactación de otra máquina. `ingest` solo
+   * agrega, así que sin esto lo que ella quitó de su archivo seguiría vivo acá
+   * para siempre. Después se repliega entero: el camino incremental supone un
+   * log que solo crece.
+   */
+  async replaceOps(deviceId: string, ops: Op[]): Promise<State> {
+    const keep = new Set(ops.map((op) => op.id));
+    const tx = this.db.transaction('oplog', 'readwrite');
+    for (const op of await tx.store.getAll()) {
+      if (op.dev === deviceId && !keep.has(op.id)) void tx.store.delete(op.id);
+    }
+    for (const op of ops) void tx.store.put(op);
+    await tx.done;
+
+    for (const op of ops) this.clock.observe(op.ts);
+    this.state = foldAll(await this.allOps());
+    await this.persist();
+    return this.state;
+  }
+
+  /**
+   * Borra TODO lo local, identidad incluida.
+   *
+   * Solo para una máquina que encontró que otra la dio de baja: su log ya no es
+   * confiable para las demás, así que arranca de cero con un `deviceId` nuevo y
+   * se reconstruye desde Drive. Deja una marca para avisarle al usuario por qué.
+   */
+  async wipeAfterRetirement(): Promise<void> {
+    const tx = this.db.transaction(['oplog', 'state', 'meta'], 'readwrite');
+    void tx.objectStore('oplog').clear();
+    void tx.objectStore('state').clear();
+    void tx.objectStore('meta').clear();
+    void tx.objectStore('meta').put(true, RETIRED_NOTICE_KEY);
+    await tx.done;
+  }
+
+  /** Devuelve y borra la marca de `wipeAfterRetirement`. */
+  async takeRetiredNotice(): Promise<boolean> {
+    const notice = (await this.db.get('meta', RETIRED_NOTICE_KEY)) === true;
+    if (notice) await this.db.delete('meta', RETIRED_NOTICE_KEY);
+    return notice;
   }
 
   /** Tira el estado materializado y lo reconstruye desde el log. Para debug y recovery. */

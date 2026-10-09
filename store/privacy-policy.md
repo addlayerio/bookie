@@ -1,9 +1,10 @@
 # Política de privacidad de Bookie
 
-**Última actualización:** 5 de agosto de 2026
+**Última actualización:** 9 de octubre de 2026
 
 Bookie es una extensión de Chrome que reemplaza la página de pestaña nueva por un
-tablero de marcadores organizados en categorías.
+tablero de marcadores organizados en categorías, y que puede cerrar las pestañas
+que no usás y conservarlas en ese tablero.
 
 ## Resumen
 
@@ -18,12 +19,26 @@ ver, acceder ni recuperar nada de eso.
 
 - Marcadores: dirección web, título y una nota opcional
 - Categorías y tableros: nombre, color y orden
+- Pestañas estacionadas: dirección web, título, momento en que se cerraron y en
+  qué computadora estaban
 - Un nombre para cada computadora, para distinguirlas al sincronizar
-- Preferencias de la interfaz, como el último tablero abierto
+- Preferencias de la interfaz, como el último tablero abierto, y la configuración
+  de las pestañas (si se estacionan solas, después de cuánto tiempo y qué sitios
+  no se cierran nunca)
 
 Bookie **no** lee tu historial de navegación, ni tus marcadores del navegador, ni
-el contenido de las páginas que visitás. Solo conoce las direcciones que vos
-elegís guardar.
+el contenido de las páginas que visitás.
+
+## Pestañas estacionadas
+
+Para estacionar pestañas, Bookie consulta la dirección, el título y el momento de
+último uso de las pestañas que tenés abiertas. Lo hace una vez por minuto si
+activaste el estacionamiento automático, o cuando apretás "Estacionar las
+abiertas". Con eso decide cuáles cerrar; de las que **no** se cierran no guarda
+nada.
+
+Las que se cierran quedan guardadas, igual que un marcador, hasta que las volvés a
+abrir o las descartás. La función viene desactivada.
 
 ## Dónde se guarda
 

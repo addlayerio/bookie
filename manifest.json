@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Bookie",
   "version": "0.4.1",
-  "description": "Reemplaza la pestaña nueva por un tablero de marcadores en categorías, con sincronización opcional a tu Google Drive.",
-  "minimum_chrome_version": "114",
+  "description": "Reemplaza la pestaña nueva por un tablero de marcadores y guarda ahí las pestañas que no usás. Sincronización opcional con Drive.",
+  "minimum_chrome_version": "121",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -22,7 +22,9 @@
     "storage",
     "unlimitedStorage",
     "favicon",
-    "identity"
+    "identity",
+    "tabs",
+    "alarms"
   ],
   "host_permissions": [
     "https://www.googleapis.com/",

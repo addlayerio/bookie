@@ -156,7 +156,7 @@ describe('sync contra Drive', () => {
     a.wipeLocalOps();
     a.device.state = new Device('tmp').state;
     await a.setMeta('sync:cursors', {});
-    await a.setMeta('sync:pushedCount', 0);
+    await a.setMeta('sync:pushedHash', undefined);
 
     await sync(a);
 
@@ -193,6 +193,9 @@ describe('sync contra Drive', () => {
     origen.tick(10).do((m) => m.nameDevice('cccc', 'Máquina'));
     origen.tick(10).do((m, s) => m.addShortcut(s, 'https://acceso.dev', 'Acceso'));
     origen.tick(10).do((m) => m.recordUsage(bm.eid, 'cccc', 3, 1_700_000_000_000));
+    origen.tick(10).do((m) =>
+      m.parkTab('tab_x_0', { url: 'https://t.dev', title: 'T', parkedAt: 1, group: 'x', from: 'cccc' }),
+    );
 
     drive.seedLegacyFile('bookie-ops-cccc.jsonl', serializeOps(origen.ops));
     const destino = new FakeStore(new Device('dddd'));

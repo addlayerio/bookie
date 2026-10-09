@@ -1,6 +1,7 @@
 import { redirectUri } from '../../sync/auth';
 import { FOLDER_NAME, opsFileName, type RemoteDevice } from '../../sync/engine';
 import type { SyncManager, SyncStatus } from '../../sync/manager';
+import { IDLE_CHOICES, normalizeSite, type TabSettings } from '../../tabs/park';
 import { startEditing } from './inline';
 
 /**
@@ -23,6 +24,15 @@ const LABELS: Record<SyncStatus['state'], { text: string; tone: string }> = {
 };
 
 /** Titular grande del panel: una frase que dice qué está pasando. */
+/**
+ * Cuánto tiene que pasar sin que una máquina escriba para sugerir darla de baja.
+ *
+ * Una máquina que no sincroniza bloquea la purga de lápidas para siempre. Pero
+ * darla de baja descarta lo que tenga sin subir, así que solo se SUGIERE: nada
+ * se da de baja sin el click del usuario.
+ */
+export const INACTIVE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+
 const HEADLINES: Record<SyncStatus['state'], string> = {
   'not-configured': 'Falta un paso para activar la sincronización',
   unavailable: 'La sincronización no está disponible acá',
@@ -39,11 +49,21 @@ export interface SettingsContext {
   /** Nombre legible de una máquina, si alguna se lo puso. */
   deviceName(id: string): string | null;
   renameDevice(name: string): void;
+  /** Si otra máquina ya dio de baja a esta. */
+  isRetired(id: string): boolean;
+  /** Da de baja una máquina inactiva, previa confirmación. */
+  retireDevice(id: string): void;
   /** Cuántos registros de uso hay acumulados, para mostrar el peso del historial. */
   usageCount: number;
   clearUsage(): void;
   /** Abre el diálogo de importación. */
   openImport(): void;
+  /** Ausente fuera de la extensión, donde no hay pestañas que manejar. */
+  tabs?: {
+    /** Se lee en cada repintado: el panel se redibuja con cada cambio de sync. */
+    current(): TabSettings;
+    save(next: TabSettings): void;
+  };
 }
 
 export function renderSyncBadge(host: HTMLElement, status: SyncStatus, onOpen: () => void): void {
@@ -88,7 +108,9 @@ export function openSettings(ctx: SettingsContext): void {
     const detailsOpen = body.querySelector('details')?.open ?? false;
     body.replaceChildren();
 
-    body.append(header(status), devicesSection(ctx, status), importSection(ctx), usageSection(ctx));
+    body.append(header(status), devicesSection(ctx, status));
+    if (ctx.tabs) body.append(tabsSection(ctx.tabs));
+    body.append(importSection(ctx), usageSection(ctx));
 
     if (status.state === 'not-configured') body.append(setupBlock());
     if (status.state === 'expired') body.append(expiredNote());
@@ -170,15 +192,35 @@ function deviceRow(ctx: SettingsContext, device: RemoteDevice): HTMLElement {
   name.className = 'device-name';
   name.textContent = ctx.deviceName(device.id) ?? 'Computadora sin nombre';
 
+  const lastWrite = device.lastWrite ? Date.parse(device.lastWrite) : NaN;
+  const retired = !device.isSelf && ctx.isRetired(device.id);
+  const inactive =
+    !device.isSelf && !retired && Number.isFinite(lastWrite) && Date.now() - lastWrite > INACTIVE_AFTER_MS;
+
   const meta = document.createElement('span');
   meta.className = 'device-meta';
   meta.textContent = device.isSelf
     ? 'Esta computadora'
-    : device.lastWrite
-      ? relativeTime(Date.parse(device.lastWrite))
-      : '';
+    : retired
+      ? 'Dada de baja'
+      : inactive
+        ? `Inactiva, ${relativeTime(lastWrite)}`
+        : Number.isFinite(lastWrite)
+          ? relativeTime(lastWrite)
+          : '';
+  if (retired || inactive) row.classList.add('device--inactive');
 
   row.append(icon, name, meta);
+
+  if (inactive) {
+    const forget = document.createElement('button');
+    forget.type = 'button';
+    forget.className = 'btn btn--tiny';
+    forget.textContent = 'Olvidar';
+    forget.title = 'Dar de baja esta computadora: deja de frenar la limpieza del historial';
+    forget.addEventListener('click', () => ctx.retireDevice(device.id));
+    row.append(forget);
+  }
 
   // Solo se renombra la propia: el nombre de las otras lo maneja cada dueña.
   if (device.isSelf) {
@@ -194,6 +236,89 @@ function deviceRow(ctx: SettingsContext, device: RemoteDevice): HTMLElement {
   }
 
   return row;
+}
+
+/**
+ * Estacionamiento de pestañas. Es configuración de ESTA computadora: cada una
+ * decide cuándo cerrar sus propias pestañas, aunque las estacionadas se vean
+ * en todas.
+ */
+function tabsSection(tabs: NonNullable<SettingsContext['tabs']>): HTMLElement {
+  let current = tabs.current();
+  const save = (patch: Partial<TabSettings>): void => {
+    current = { ...current, ...patch };
+    tabs.save(current);
+  };
+
+  const box = document.createElement('section');
+  box.className = 'settings-section settings-tabs';
+
+  const title = document.createElement('h3');
+  title.className = 'settings-section-title';
+  title.textContent = 'Pestañas';
+
+  const detail = document.createElement('p');
+  detail.className = 'settings-sub';
+  detail.textContent =
+    'Las pestañas que no usás se cierran y quedan en "Pestañas", arriba de tus ' +
+    'tableros, para reabrirlas con un click. Nunca se tocan la pestaña activa, las ' +
+    'fijadas ni las que están reproduciendo sonido.';
+
+  const autoRow = document.createElement('label');
+  autoRow.className = 'settings-check';
+  const auto = document.createElement('input');
+  auto.type = 'checkbox';
+  auto.name = 'tabs-auto';
+  auto.checked = current.auto;
+  autoRow.append(auto, document.createTextNode(' Estacionar automáticamente las que no uso'));
+
+  const idleRow = document.createElement('label');
+  idleRow.className = 'dlg-field';
+  idleRow.append(fieldLabel('Después de'));
+  const idle = document.createElement('select');
+  idle.className = 'dlg-input';
+  idle.name = 'tabs-idle';
+  for (const choice of IDLE_CHOICES) {
+    const option = document.createElement('option');
+    option.value = String(choice.minutes);
+    option.textContent = `${choice.label} sin usarlas`;
+    idle.append(option);
+  }
+  idle.value = String(current.idleMinutes);
+  idle.disabled = !current.auto;
+  idleRow.append(idle);
+
+  const keepRow = document.createElement('label');
+  keepRow.className = 'dlg-field';
+  keepRow.append(fieldLabel('Nunca estacionar estos sitios (uno por línea)'));
+  const keep = document.createElement('textarea');
+  keep.className = 'dlg-input';
+  keep.name = 'tabs-keep';
+  keep.rows = 3;
+  keep.placeholder = 'mail.google.com\nmeet.google.com';
+  keep.value = current.keep.join('\n');
+  keepRow.append(keep);
+
+  auto.addEventListener('change', () => {
+    idle.disabled = !auto.checked;
+    save({ auto: auto.checked });
+  });
+  idle.addEventListener('change', () => save({ idleMinutes: Number(idle.value) }));
+  keep.addEventListener('change', () => {
+    const sites = keep.value.split('\n').map(normalizeSite).filter(Boolean);
+    keep.value = sites.join('\n');
+    save({ keep: sites });
+  });
+
+  box.append(title, detail, autoRow, idleRow, keepRow);
+  return box;
+}
+
+function fieldLabel(text: string): HTMLElement {
+  const label = document.createElement('span');
+  label.className = 'dlg-label';
+  label.textContent = text;
+  return label;
 }
 
 /** Traer marcadores desde otro servicio. */
@@ -394,8 +519,11 @@ function technicalBlock(ctx: SettingsContext, status: SyncStatus, open: boolean)
   ];
 
   if (status.lastResult) {
-    const { pulled, pushed, skipped } = status.lastResult;
+    const { pulled, pushed, skipped, pruned, purged } = status.lastResult;
     rows.push(['Última pasada', `${pulled} recibidas · ${pushed} enviadas`]);
+    if (pruned > 0 || purged > 0) {
+      rows.push(['Compactación', `${pruned} escrituras viejas · ${purged} borrados purgados`]);
+    }
     if (skipped > 0) rows.push(['Líneas descartadas', String(skipped)]);
   }
 

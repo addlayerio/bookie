@@ -145,6 +145,14 @@ export class FakeStore implements SyncStore {
     return this.device.ingest(ops);
   }
 
+  async replaceOps(deviceId: string, ops: typeof this.device.ops): Promise<unknown> {
+    return this.device.replaceOps(deviceId, ops);
+  }
+
+  getState(): typeof this.device.state {
+    return this.device.state;
+  }
+
   async getMeta<T>(key: string): Promise<T | undefined> {
     return this.meta.get(key) as T | undefined;
   }

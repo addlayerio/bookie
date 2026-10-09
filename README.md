@@ -1,7 +1,8 @@
 # Bookie
 
 Start page de bookmarks para Chrome (reemplazo de Papaly), con boards, categorías
-en columnas y sincronización multi-máquina sobre Google Drive.
+en columnas, pestañas estacionadas y sincronización multi-máquina sobre Google
+Drive.
 
 ```bash
 npm install
@@ -29,9 +30,11 @@ y la política de privacidad en [store/privacy-policy.md](store/privacy-policy.m
 | ✅ | Barra de accesos directos, sincronizada y reordenable |
 | ✅ | Paneles automáticos: últimos usados y más usados |
 | ✅ | Importación desde Papaly, Chrome, Firefox y similares |
+| ✅ | Compactación del log: limpieza local y purga de lápidas con acuse ([diseño](docs/superpowers/specs/2026-10-09-compactacion-oplog-design.md)) |
+| ✅ | Baja de máquinas inactivas desde el panel de sync |
+| ✅ | Pestañas estacionadas: automático por inactividad o a mano, sincronizadas |
 | ⬜ | Agregar la pestaña actual (necesita popup + atajo de teclado) |
 | ⬜ | Deshacer borrado (op kind `undel`) |
-| ⬜ | Compactación del log |
 
 ## Configurar Google Drive
 

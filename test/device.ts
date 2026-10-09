@@ -52,6 +52,14 @@ export class Device {
     return this.state;
   }
 
+  /** Mismo contrato que `Store.replaceOps`. */
+  replaceOps(deviceId: string, ops: Op[]): State {
+    this.ops = [...this.ops.filter((o) => o.dev !== deviceId), ...ops];
+    for (const op of ops) this.clock.observe(op.ts);
+    this.state = foldAll(this.ops);
+    return this.state;
+  }
+
   /** Ops que esta máquina generó (lo que subiría a su archivo en Drive). */
   ownOps(): Op[] {
     return this.ops.filter((o) => o.dev === this.id);
@@ -79,6 +87,7 @@ export function comparable(s: State): unknown {
     devs: sortedEntries(s.devs),
     scs: sortedEntries(s.scs),
     uses: sortedEntries(s.uses),
+    tabs: sortedEntries(s.tabs ?? {}),
     baseTs: s.baseTs,
   };
 }

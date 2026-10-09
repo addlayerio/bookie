@@ -27,7 +27,7 @@
  * compilaba perfecto pero el validador la rechazaba como línea corrupta y sus
  * ops desaparecían en silencio al sincronizar.
  */
-export const ENTITY_KINDS = ['board', 'cat', 'bm', 'dev', 'sc', 'use'] as const;
+export const ENTITY_KINDS = ['board', 'cat', 'bm', 'dev', 'sc', 'use', 'tab'] as const;
 
 export type EntityKind = (typeof ENTITY_KINDS)[number];
 
@@ -103,6 +103,17 @@ export interface Bookmark extends EntityBase {
  */
 export interface DeviceInfo extends EntityBase {
   name: string;
+  /**
+   * Momento en que OTRA máquina dio de baja a esta. Ausente o null = activa.
+   *
+   * Una máquina dada de baja deja de bloquear la purga de lápidas (ver
+   * core/compact.ts), y por eso mismo sus ops posteriores a `cutoff` se
+   * ignoran en todas partes: podrían apuntar a entidades cuya lápida ya no
+   * existe y resucitarlas.
+   */
+  retiredAt?: number | null;
+  /** `ts` máximo de sus ops que conocía quien la dio de baja. Ver `effectiveOps`. */
+  cutoff?: number | null;
 }
 
 /** Acceso directo de la barra superior. No pertenece a ninguna categoría. */
@@ -134,7 +145,25 @@ export interface Usage extends EntityBase {
   last: number;
 }
 
-export type Entity = Board | Category | Bookmark | DeviceInfo | Shortcut | Usage;
+/**
+ * Pestaña estacionada: se cerró en el navegador y quedó acá para reabrirla.
+ *
+ * Restaurarla o descartarla es un `del`. Son las entidades de vida más corta
+ * del modelo —cientos por día— y por eso dependen de la compactación (ver
+ * core/compact.ts): sin ella, cada una dejaría una lápida para siempre.
+ */
+export interface ParkedTab extends EntityBase {
+  url: string;
+  title: string;
+  /** Cuándo se cerró la pestaña. */
+  parkedAt: number;
+  /** Tanda en la que se estacionó: las que se cerraron juntas se muestran juntas. */
+  group: string;
+  /** Máquina donde estaba abierta. */
+  from: string;
+}
+
+export type Entity = Board | Category | Bookmark | DeviceInfo | Shortcut | Usage | ParkedTab;
 
 const USAGE_SEP = '::';
 
@@ -150,7 +179,7 @@ export function usageBookmarkId(id: string): string | null {
 
 /** Campos que una op puede escribir: todo menos la identidad y la lápida. */
 export type Fields = Partial<
-  Omit<Board & Category & Bookmark & DeviceInfo & Shortcut & Usage, 'id' | 'deletedAt'>
+  Omit<Board & Category & Bookmark & DeviceInfo & Shortcut & Usage & ParkedTab, 'id' | 'deletedAt'>
 >;
 
 interface OpBase {
@@ -191,6 +220,11 @@ export interface State {
   /** Estadísticas de uso, indexadas por `<bookmarkId>::<deviceId>`. */
   uses: Record<string, Usage>;
   /**
+   * Pestañas estacionadas. Puede faltar en un estado materializado guardado por
+   * una versión anterior: leerlo con `tabsOf` o vía `bucketFor`.
+   */
+  tabs: Record<string, ParkedTab>;
+  /**
    * Marca de agua: `ts` de la op más alta ya plegada en este estado.
    *
    * Si llega una op con `ts <= baseTs`, este estado no se puede actualizar de
@@ -205,7 +239,7 @@ export interface State {
 }
 
 export function emptyState(): State {
-  return { boards: {}, cats: {}, bms: {}, devs: {}, scs: {}, uses: {}, baseTs: 0 };
+  return { boards: {}, cats: {}, bms: {}, devs: {}, scs: {}, uses: {}, tabs: {}, baseTs: 0 };
 }
 
 /**
