@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Bookie",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Reemplaza la pestaña nueva por un tablero de marcadores y guarda ahí las pestañas que no usás. Sincronización opcional con Drive.",
   "minimum_chrome_version": "121",
   "icons": {
