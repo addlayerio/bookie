@@ -40,6 +40,10 @@ nada.
 Las que se cierran quedan guardadas, igual que un marcador, hasta que las volvés a
 abrir o las descartás. La función viene desactivada.
 
+Cuando usás "Guardar en Bookie…" o "Suspender en Bookie" desde el clic derecho, el
+ícono de la extensión o un atajo de teclado, Bookie lee la dirección y el título
+de esa pestaña (o del link elegido), y nada más.
+
 ## Dónde se guarda
 
 **En tu computadora.** Todo se almacena localmente con IndexedDB, dentro del

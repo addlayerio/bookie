@@ -1,10 +1,10 @@
 import { Store } from '../core/db';
 import { Mutations } from '../core/mutations';
 import {
+  bookmarkTargets,
   bookmarksOf,
   boards,
   categoriesOf,
-  isAutoPanel,
   orphanBookmarks,
   parkedTabs,
   tabGroups,
@@ -12,8 +12,11 @@ import {
 import type { ImportResult } from '../core/import-netscape';
 import { usageId, type CategoryKind, type Op, type State } from '../core/types';
 import { SyncManager } from '../sync/manager';
+import { hasNewSave, takeSaves } from '../tabs/save';
 import {
   hasNewBatch,
+  hasNewDismiss,
+  takeDismissals,
   loadTabSettings,
   makeBatch,
   parkable,
@@ -95,7 +98,7 @@ class App {
 
     this.trackClicks();
 
-    this.$openSettings.addEventListener('click', () => this.openSettingsPanel());
+    this.$openSettings.addEventListener('click', () => void this.openSettingsPanel());
     enableDragAndDrop(document.body, (r) => void this.onDrop(r));
     document.addEventListener('keydown', (ev) => this.onKey(ev));
 
@@ -114,8 +117,11 @@ class App {
     // así los paneles automáticos ya salen al día en el primer render.
     await this.flushPendingUsage();
 
-    // Lo que el worker estacionó mientras no había ninguna pestaña nueva abierta.
+    // Lo que el worker estacionó, y lo que se guardó desde el popup, mientras
+    // no había ninguna pestaña nueva abierta.
     await this.drainParkedBatches();
+    await this.drainSaves();
+    await this.drainDismissals();
 
     // Se pinta antes de tocar la red: el new tab nunca espera a Drive.
     this.render();
@@ -129,6 +135,12 @@ class App {
       chrome.storage.onChanged.addListener((changes, area) => {
         if (area === 'local' && hasNewBatch(changes)) {
           void this.drainParkedBatches().then(() => this.render());
+        }
+        if (area === 'local' && hasNewSave(changes)) {
+          void this.drainSaves().then(() => this.render());
+        }
+        if (area === 'local' && hasNewDismiss(changes)) {
+          void this.drainDismissals().then(() => this.render());
         }
       });
     }
@@ -149,12 +161,15 @@ class App {
   private paintSyncBadge(): void {
     const sync = this.sync;
     if (!sync) return;
-    renderSyncBadge(this.$syncBadge, sync.getStatus(), () => this.openSettingsPanel());
+    renderSyncBadge(this.$syncBadge, sync.getStatus(), () => void this.openSettingsPanel());
   }
 
-  private openSettingsPanel(): void {
+  private async openSettingsPanel(): Promise<void> {
     const sync = this.sync;
     if (!sync) return;
+    // Si se abre antes de que termine la lectura del arranque, la sección de
+    // pestañas no aparecería: se espera acá.
+    if (hasTabsApi && !this.tabSettings) this.tabSettings = await loadTabSettings();
     openSettings({
       manager: sync,
       deviceId: this.store.deviceId,
@@ -250,11 +265,44 @@ class App {
     }
   }
 
+  /**
+   * Convierte en bookmarks lo guardado desde el popup.
+   *
+   * Si el panel elegido se borró mientras tanto, el bookmark se crea igual: queda
+   * en "Sin categoría", desde donde se rescata. Perderlo en silencio sería peor.
+   */
+  private async drainSaves(): Promise<void> {
+    if (!hasTabsApi) return;
+    try {
+      for (const save of await takeSaves()) {
+        await this.push((m, s) => m.addBookmark(s, save.catId, save.url, save.title));
+      }
+    } catch (error) {
+      console.warn('[bookie] no se pudieron aplicar los guardados pendientes', error);
+    }
+  }
+
+  /** Convierte en `del` las pestañas que se reabrieron desde el popup. */
+  private async drainDismissals(): Promise<void> {
+    if (!hasTabsApi) return;
+    try {
+      for (const id of await takeDismissals()) {
+        // Si ya está borrada no hace falta otra lápida. Si todavía no llegó por
+        // sync, el `del` igual sirve: es pegajoso y gana cuando llegue.
+        if (typeof this.store.getState().tabs?.[id]?.deletedAt !== 'number') {
+          await this.push((m) => m.dismissTab(id));
+        }
+      }
+    } catch (error) {
+      console.warn('[bookie] no se pudieron aplicar las restauraciones pendientes', error);
+    }
+  }
+
   private async applyBatch(batch: ParkBatch): Promise<void> {
     const from = this.store.deviceId;
     for (const [index, tab] of batch.tabs.entries()) {
       await this.push((m) =>
-        m.parkTab(tabEntityId(batch.id, index), {
+        m.parkTab(tabEntityId(batch.id, (batch.offset ?? 0) + index), {
           url: tab.url,
           title: tab.title,
           parkedAt: batch.at,
@@ -371,8 +419,8 @@ class App {
     );
     if (victims.length === 0) {
       await confirmDialog({
-        title: 'Nada para estacionar',
-        message: 'No hay pestañas abiertas que se puedan estacionar: las fijadas, las que suenan y las que no son páginas web se dejan siempre.',
+        title: 'Nada para suspender',
+        message: 'No hay pestañas abiertas que se puedan suspender: las fijadas, las que suenan y las que no son páginas web se dejan siempre.',
         confirmLabel: 'Entendido',
       });
       return;
@@ -389,10 +437,8 @@ class App {
     const tab = state.tabs?.[id];
     if (!tab) return;
 
-    const options = boards(state).flatMap((board) =>
-      categoriesOf(state, board.id)
-        .filter((cat) => !isAutoPanel(cat))
-        .map((cat) => ({ value: cat.id, label: `${board.title} › ${cat.title || 'Sin título'}` })),
+    const options = bookmarkTargets(state).flatMap(({ board, panels }) =>
+      panels.map((cat) => ({ value: cat.id, label: `${board.title} › ${cat.title || 'Sin título'}` })),
     );
     if (options.length === 0) {
       await confirmDialog({
@@ -508,7 +554,7 @@ class App {
         },
         this.actions,
       );
-      this.$stats.textContent = `${parkedTabs(state).length} pestañas estacionadas`;
+      this.$stats.textContent = `${parkedTabs(state).length} pestañas suspendidas`;
       return;
     }
 
@@ -594,7 +640,7 @@ class App {
         if (!group) return;
         const ok = await confirmDialog({
           title: 'Descartar pestañas',
-          message: `Se descartan ${group.tabs.length} pestaña(s) estacionadas, sin volver a abrirlas.`,
+          message: `Se descartan ${group.tabs.length} pestaña(s) suspendidas, sin volver a abrirlas.`,
           confirmLabel: 'Descartar',
           danger: true,
         });
@@ -610,13 +656,6 @@ class App {
 
     saveTabAsBookmark: (id) => void this.saveTabAsBookmark(id),
 
-    openTabSettings: () => {
-      void (async () => {
-        if (hasTabsApi && !this.tabSettings) this.tabSettings = await loadTabSettings();
-        this.openSettingsPanel();
-        document.querySelector('.settings-tabs')?.scrollIntoView({ block: 'center' });
-      })();
-    },
 
     addBoard: () => {
       void (async () => {

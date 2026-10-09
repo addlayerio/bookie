@@ -1,7 +1,7 @@
 import { redirectUri } from '../../sync/auth';
 import { FOLDER_NAME, opsFileName, type RemoteDevice } from '../../sync/engine';
 import type { SyncManager, SyncStatus } from '../../sync/manager';
-import { IDLE_CHOICES, normalizeSite, type TabSettings } from '../../tabs/park';
+import { IDLE_CHOICES, IDLE_UNITS, MIN_IDLE_MINUTES, normalizeSite, type TabSettings } from '../../tabs/park';
 import { startEditing } from './inline';
 
 /**
@@ -262,35 +262,59 @@ function tabsSection(tabs: NonNullable<SettingsContext['tabs']>): HTMLElement {
   detail.textContent =
     'Las pestañas que no usás se cierran y quedan en "Pestañas", arriba de tus ' +
     'tableros, para reabrirlas con un click. Nunca se tocan la pestaña activa, las ' +
-    'fijadas ni las que están reproduciendo sonido.';
+    'fijadas ni las que están reproduciendo sonido. Se configura en cada computadora.';
 
-  const autoRow = document.createElement('label');
-  autoRow.className = 'settings-check';
-  const auto = document.createElement('input');
-  auto.type = 'checkbox';
-  auto.name = 'tabs-auto';
-  auto.checked = current.auto;
-  autoRow.append(auto, document.createTextNode(' Estacionar automáticamente las que no uso'));
+  // Un solo selector en vez de "activar" + "después de": "Nunca" ES apagado,
+  // y elegir un tiempo ya dice que se quiere el automático.
+  const whenRow = document.createElement('label');
+  whenRow.className = 'dlg-field';
+  whenRow.append(fieldLabel('Suspender las pestañas sin uso'));
+  const when = document.createElement('select');
+  when.className = 'dlg-input';
+  when.name = 'tabs-when';
+  when.append(option('never', 'Nunca'));
+  for (const choice of IDLE_CHOICES) when.append(option(String(choice.minutes), `Después de ${choice.label} sin usarlas`));
+  when.append(option('custom', 'Otro tiempo…'));
+  whenRow.append(when);
 
-  const idleRow = document.createElement('label');
-  idleRow.className = 'dlg-field';
-  idleRow.append(fieldLabel('Después de'));
-  const idle = document.createElement('select');
-  idle.className = 'dlg-input';
-  idle.name = 'tabs-idle';
-  for (const choice of IDLE_CHOICES) {
-    const option = document.createElement('option');
-    option.value = String(choice.minutes);
-    option.textContent = `${choice.label} sin usarlas`;
-    idle.append(option);
-  }
-  idle.value = String(current.idleMinutes);
-  idle.disabled = !current.auto;
-  idleRow.append(idle);
+  // "Otro tiempo": cantidad y unidad, para cualquier valor que no esté en la lista.
+  const custom = document.createElement('div');
+  custom.className = 'settings-custom-idle';
+  const amount = document.createElement('input');
+  amount.className = 'dlg-input';
+  amount.name = 'tabs-amount';
+  amount.type = 'number';
+  amount.min = '1';
+  amount.step = '1';
+  const unit = document.createElement('select');
+  unit.className = 'dlg-input';
+  unit.name = 'tabs-unit';
+  for (const u of IDLE_UNITS) unit.append(option(String(u.minutes), u.label));
+  custom.append(amount, unit, document.createTextNode('sin usarlas'));
+
+  const preset = IDLE_CHOICES.some((c) => c.minutes === current.idleMinutes);
+  when.value = !current.auto ? 'never' : preset ? String(current.idleMinutes) : 'custom';
+  const split = splitMinutes(current.idleMinutes);
+  amount.value = String(split.amount);
+  unit.value = String(split.unit);
+  custom.hidden = when.value !== 'custom';
+
+  const saveCustom = (): void => {
+    const minutes = Math.round(Number(amount.value) * Number(unit.value));
+    if (Number.isFinite(minutes) && minutes >= MIN_IDLE_MINUTES) save({ auto: true, idleMinutes: minutes });
+  };
+  when.addEventListener('change', () => {
+    custom.hidden = when.value !== 'custom';
+    if (when.value === 'never') save({ auto: false });
+    else if (when.value === 'custom') saveCustom();
+    else save({ auto: true, idleMinutes: Number(when.value) });
+  });
+  amount.addEventListener('change', saveCustom);
+  unit.addEventListener('change', saveCustom);
 
   const keepRow = document.createElement('label');
   keepRow.className = 'dlg-field';
-  keepRow.append(fieldLabel('Nunca estacionar estos sitios (uno por línea)'));
+  keepRow.append(fieldLabel('Nunca suspender estos sitios (uno por línea)'));
   const keep = document.createElement('textarea');
   keep.className = 'dlg-input';
   keep.name = 'tabs-keep';
@@ -299,19 +323,27 @@ function tabsSection(tabs: NonNullable<SettingsContext['tabs']>): HTMLElement {
   keep.value = current.keep.join('\n');
   keepRow.append(keep);
 
-  auto.addEventListener('change', () => {
-    idle.disabled = !auto.checked;
-    save({ auto: auto.checked });
-  });
-  idle.addEventListener('change', () => save({ idleMinutes: Number(idle.value) }));
   keep.addEventListener('change', () => {
     const sites = keep.value.split('\n').map(normalizeSite).filter(Boolean);
     keep.value = sites.join('\n');
     save({ keep: sites });
   });
 
-  box.append(title, detail, autoRow, idleRow, keepRow);
+  box.append(title, detail, whenRow, custom, keepRow);
   return box;
+}
+
+/** Expresa los minutos en la unidad más grande que los divida exacto: 240 → 4 horas. */
+function splitMinutes(minutes: number): { amount: number; unit: number } {
+  const unit = [...IDLE_UNITS].reverse().find((u) => minutes % u.minutes === 0) ?? IDLE_UNITS[0];
+  return { amount: minutes / unit.minutes, unit: unit.minutes };
+}
+
+function option(value: string, label: string): HTMLOptionElement {
+  const node = document.createElement('option');
+  node.value = value;
+  node.textContent = label;
+  return node;
 }
 
 function fieldLabel(text: string): HTMLElement {

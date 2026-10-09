@@ -11,6 +11,24 @@
     "128": "icons/icon-128.png"
   },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtqqCWL6/LZEniJD29D5QdH8JwFfyqG+SRckLFaXlHxz1MpbOxnEZxMzvL1C2pUqr/8OysylxKOnDCH9XOCpRezFnRWA7AFM7izGmMJCcEYYIs7RoHc4YDdvYLvWxCihgLSkj/LiSpduhXc7urhSwy6Zoruy/4GjRcHAc7tgf2Hmd/WmK30LMEh4jiqMY2/HDjB4q3WAFSPHbjCTvcihK9Ny7485TdlbuWoB1V26lIEdMofQR/7ujcqG8x+5IYOez5jqszr4h6IHNAicQQxkhUPqxa3+UpBlkZPVMqzg/ZzOZcDj/XfeLfHin3WMeSxQVGcWVX3l5GQW0R0eT0f8FFQIDAQAB",
+  "action": {
+    "default_title": "Bookie",
+    "default_popup": "src/popup/index.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": { "default": "Alt+Shift+B" },
+      "description": "Abrir el menú de Bookie (pestañas y búsqueda)"
+    },
+    "suspend-tab": {
+      "suggested_key": { "default": "Alt+Shift+S" },
+      "description": "Suspender la pestaña en Bookie"
+    }
+  },
   "chrome_url_overrides": {
     "newtab": "src/newtab/index.html"
   },
@@ -24,7 +42,8 @@
     "favicon",
     "identity",
     "tabs",
-    "alarms"
+    "alarms",
+    "contextMenus"
   ],
   "host_permissions": [
     "https://www.googleapis.com/",

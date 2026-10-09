@@ -82,7 +82,6 @@ export interface Actions {
   dismissGroup(groupId: string): void;
   dismissTab(id: string): void;
   saveTabAsBookmark(id: string): void;
-  openTabSettings(): void;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -265,7 +264,7 @@ export function renderBoardList(
  * usuario nunca visitó deja un hueco vacío, que es justo el caso más común al
  * agregar uno nuevo.
  */
-function faviconNode(url: string, title: string, iconClass = 'bm-icon'): HTMLElement {
+export function faviconNode(url: string, title: string, iconClass = 'bm-icon'): HTMLElement {
   const wrap = el('span', `${iconClass}-wrap`, monogramOf(url, title));
   wrap.style.setProperty('--monogram-hue', String(monogramHue(url, title)));
 
@@ -493,7 +492,8 @@ function blankState(actions: Actions): HTMLElement {
  */
 export function renderTabsNav(host: HTMLElement, state: State, active: boolean, actions: Actions): void {
   const row = el('div', `board-item tabs-nav${active ? ' is-active' : ''}`);
-  row.append(el('span', 'board-item-label', 'Pestañas'));
+  row.title = 'Pestañas suspendidas';
+  row.append(el('span', 'tabs-nav-icon', '⧉'), el('span', 'board-item-label', 'Pestañas'));
   const count = parkedTabs(state).length;
   if (count > 0) row.append(el('span', 'tabs-nav-count', String(count)));
   row.addEventListener('click', () => actions.selectTabs());
@@ -514,27 +514,27 @@ export function renderTabs(host: HTMLElement, state: State, ctx: TabsViewContext
 
   const head = el('div', 'tabs-head');
   const intro = el('div', 'tabs-intro');
-  intro.append(el('h2', 'tabs-title', 'Pestañas estacionadas'));
+  const heading = el('h2', 'tabs-title');
+  heading.append(el('span', 'tabs-nav-icon', '⧉'), document.createTextNode(' Pestañas suspendidas'));
+  intro.append(heading);
   intro.append(
     el(
       'p',
       'tabs-sub',
-      ctx.autoEnabled === false
-        ? 'Se cerraron en el navegador y quedaron acá. Hacé click para volver a abrirlas.'
-        : 'Las que no usás se cierran solas y quedan acá. Hacé click para volver a abrirlas.',
+      ctx.autoEnabled
+        ? 'Las que no usás se cierran solas y quedan acá. Hacé click para volver a abrirlas.'
+        : 'Se cerraron en el navegador y quedaron acá. Hacé click para volver a abrirlas. ' +
+          'Para que se suspendan solas, configuralo en ⚙.',
     ),
   );
   head.append(intro);
 
   const tools = el('div', 'tabs-tools');
-  const park = el('button', 'btn btn--primary', 'Estacionar las abiertas');
+  const park = el('button', 'btn btn--primary', 'Suspender las abiertas');
   park.type = 'button';
   park.title = 'Cierra todas las pestañas abiertas menos esta, las fijadas y las que suenan';
   park.addEventListener('click', () => actions.parkOpenTabs());
-  const config = el('button', 'btn', ctx.autoEnabled === false ? 'Activar automático…' : 'Configurar…');
-  config.type = 'button';
-  config.addEventListener('click', () => actions.openTabSettings());
-  tools.append(config, park);
+  tools.append(park);
   head.append(tools);
 
   const groups = tabGroups(state, ctx.query);
@@ -545,7 +545,7 @@ export function renderTabs(host: HTMLElement, state: State, ctx: TabsViewContext
       el(
         'p',
         'blank tabs-blank',
-        ctx.query.trim() ? 'Ninguna pestaña estacionada coincide.' : 'No hay pestañas estacionadas.',
+        ctx.query.trim() ? 'Ninguna pestaña suspendida coincide.' : 'No hay pestañas suspendidas.',
       ),
     );
   }

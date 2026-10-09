@@ -94,6 +94,18 @@ export function shortcuts(state: State): Shortcut[] {
   return byOrder(alive(Object.values(state.scs)));
 }
 
+/**
+ * Dónde se puede guardar un bookmark: cada tablero con sus paneles normales.
+ *
+ * Los automáticos quedan afuera (su contenido lo decide el uso) y también los
+ * tableros que no tienen ningún panel donde guardar.
+ */
+export function bookmarkTargets(state: State): { board: Board; panels: Category[] }[] {
+  return boards(state)
+    .map((board) => ({ board, panels: categoriesOf(state, board.id).filter((c) => !isAutoPanel(c)) }))
+    .filter((entry) => entry.panels.length > 0);
+}
+
 /** Tipo de panel, tolerando categorías creadas antes de que existieran los automáticos. */
 export function categoryKind(cat: Category): CategoryKind {
   return cat.kind ?? 'normal';

@@ -1,7 +1,9 @@
+import { onCommand, onMenuClick, registerMenus } from '../tabs/menu';
 import { parkIdleTabs } from '../tabs/park';
 
 /**
- * Service worker. Solo estaciona pestañas inactivas.
+ * Service worker. Estaciona pestañas inactivas y atiende el menú contextual
+ * ("Guardar en Bookie…", "Suspender en Bookie") y los atajos de teclado.
  *
  * El sync corre en la new tab (ver sync/manager.ts), no acá. Razones:
  *
@@ -20,8 +22,9 @@ import { parkIdleTabs } from '../tabs/park';
 const ALARM = 'park-idle-tabs';
 
 /**
- * Cada minuto alcanza: el umbral mínimo configurable es de 15 minutos, así que
- * una pestaña se estaciona como mucho un minuto después de lo pedido.
+ * Cada minuto alcanza: el umbral mínimo configurable es de 5 minutos (ver
+ * `MIN_IDLE_MINUTES`), así que una pestaña se suspende como mucho un minuto
+ * después de lo pedido.
  */
 async function ensureAlarm(): Promise<void> {
   if (!(await chrome.alarms.get(ALARM))) {
@@ -29,10 +32,23 @@ async function ensureAlarm(): Promise<void> {
   }
 }
 
-chrome.runtime.onInstalled.addListener(() => void ensureAlarm());
+chrome.runtime.onInstalled.addListener(() => {
+  void ensureAlarm();
+  void registerMenus();
+});
 chrome.runtime.onStartup.addListener(() => void ensureAlarm());
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== ALARM) return;
   parkIdleTabs().catch((error) => console.warn('[bookie] no se pudieron estacionar pestañas', error));
+});
+
+// Los listeners van en el nivel superior: un worker que despierta por un click
+// en el menú tiene que encontrarlos registrados en la primera vuelta.
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  onMenuClick(info, tab).catch((error) => console.warn('[bookie] menú contextual', error));
+});
+
+chrome.commands.onCommand.addListener((command, tab) => {
+  onCommand(command, tab).catch((error) => console.warn('[bookie] atajo', error));
 });

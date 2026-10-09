@@ -182,21 +182,36 @@ body.is-dragging {
 }
 
 .tabs-nav-host {
-  padding-top: 6px;
+  padding: 6px 0 8px;
+  border-bottom: 1px solid var(--sidebar-active);
+}
+
+/*
+ * "Pestañas" no es un tablero más: va con el color de acento, ícono propio y el
+ * contador siempre en color, para que no se pierda entre los tableros.
+ */
+.tabs-nav {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.tabs-nav:hover {
+  color: var(--accent);
+}
+
+.tabs-nav-icon {
+  font-size: 14px;
+  line-height: 1;
 }
 
 .tabs-nav-count {
   padding: 1px 7px;
   border-radius: 9px;
-  background: var(--sidebar-active);
-  color: var(--text-dim);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.tabs-nav.is-active .tabs-nav-count {
   background: var(--accent);
   color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .sidebar-empty {
@@ -1148,6 +1163,15 @@ input[type='file'].dlg-input {
   letter-spacing: -0.01em;
 }
 
+.tabs-title .tabs-nav-icon {
+  color: var(--accent);
+}
+
+/* Las tandas llevan el acento: a simple vista se distinguen de un panel de marcadores. */
+.tabs-group {
+  --panel-accent: var(--accent);
+}
+
 .tabs-sub {
   margin: 0;
   color: var(--text-dim);
@@ -1162,6 +1186,27 @@ input[type='file'].dlg-input {
 
 .tabs-group {
   margin-bottom: 10px;
+}
+
+.settings-custom-idle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -4px 0 12px;
+  color: var(--text-dim);
+  font-size: 12.5px;
+}
+
+.settings-custom-idle[hidden] {
+  display: none;
+}
+
+.settings-custom-idle input {
+  width: 80px;
+}
+
+.settings-custom-idle select {
+  width: auto;
 }
 
 .tabs-group-head {

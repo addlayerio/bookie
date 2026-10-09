@@ -43,17 +43,28 @@ QUÉ PODÉS HACER
 • Distinguir categorías por color
 • Ver el ícono de cada sitio, tomado del caché local del navegador
 
-PESTAÑAS ESTACIONADAS
+PESTAÑAS SUSPENDIDAS
 
 Si abrís más pestañas de las que podés manejar, Bookie las ordena por vos. Las
 que no usás hace un rato se cierran y quedan en "Pestañas", arriba de tus
 tableros, agrupadas por el momento en que se cerraron. Un click las vuelve a
 abrir; otro las guarda como marcador.
 
-• Vos elegís después de cuánto tiempo sin usarlas (o lo hacés a mano, con un botón)
+• Vos elegís después de cuánto tiempo sin usarlas: 2 horas, 4, un día, lo que
+  quieras (o lo hacés a mano, con un botón)
 • Nunca se tocan la pestaña activa, las fijadas ni las que reproducen sonido
 • Podés indicar sitios que no se cierran nunca
 • Viene desactivado: no se cierra nada hasta que lo actives
+
+DESDE CUALQUIER PÁGINA
+
+• Click en el ícono de Bookie: tus pestañas suspendidas y un buscador que
+  encuentra pestañas y marcadores a la vez
+• Clic derecho → "Guardar en Bookie…" para guardar la página (o un link) en el
+  panel que elijas, sin salir de donde estás
+• Clic derecho → "Suspender en Bookie" para cerrar la pestaña y dejarla en
+  Pestañas
+• Atajos de teclado: Alt+Shift+B abre el menú y Alt+Shift+S suspende la pestaña
 
 SINCRONIZACIÓN OPCIONAL
 
@@ -206,6 +217,15 @@ ocurrir al abrir una pestaña nueva. Si la función está desactivada, la revisi
 termina sin hacer nada.
 ```
 
+### `contextMenus`
+
+```
+Agrega dos opciones al clic derecho sobre una página o un link: "Guardar en
+Bookie…", que abre el formulario de la extensión para elegir en qué panel
+guardar la página, y "Suspender en Bookie", que cierra la pestaña y la conserva
+en el tablero de pestañas. Solo actúan cuando el usuario las elige.
+```
+
 ### `host_permissions` — `https://www.googleapis.com/` y `https://oauth2.googleapis.com/`
 
 ```
@@ -278,6 +298,7 @@ el contenido de la página, sin la barra de Chrome.
 - [ ] Justificación de `storage`
 - [ ] Justificación de `tabs`
 - [ ] Justificación de `alarms`
+- [ ] Justificación de `contextMenus`
 - [ ] Justificación de `unlimitedStorage`
 - [ ] Justificación del permiso de host
 - [ ] Justificación de código remoto → **No utilizo código remoto**
@@ -293,7 +314,7 @@ el contenido de la página, sin la barra de Chrome.
 - [ ] Versión del `manifest.json` incrementada respecto del envío anterior
 - [ ] `npm run package` corrido después del último cambio
 - [ ] Al menos una captura de 1280×800
-- [ ] Las siete justificaciones de permiso pegadas
+- [ ] Las ocho justificaciones de permiso pegadas
 - [ ] Ficha y descripción actualizadas con las pestañas estacionadas
 - [ ] Formulario de uso de datos: **Historial de navegación → Sí**
 - [ ] Política de privacidad re-hospedada (cambió con las pestañas)

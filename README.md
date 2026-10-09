@@ -33,7 +33,9 @@ y la política de privacidad en [store/privacy-policy.md](store/privacy-policy.m
 | ✅ | Compactación del log: limpieza local y purga de lápidas con acuse ([diseño](docs/superpowers/specs/2026-10-09-compactacion-oplog-design.md)) |
 | ✅ | Baja de máquinas inactivas desde el panel de sync |
 | ✅ | Pestañas estacionadas: automático por inactividad o a mano, sincronizadas |
-| ⬜ | Agregar la pestaña actual (necesita popup + atajo de teclado) |
+| ✅ | Menú del ícono: pestañas suspendidas y búsqueda de pestañas y marcadores (Alt+Shift+B) |
+| ✅ | Guardar la página o un link desde el clic derecho, eligiendo tablero y panel |
+| ✅ | Suspender la pestaña actual (clic derecho, ícono, Alt+Shift+S) |
 | ⬜ | Deshacer borrado (op kind `undel`) |
 
 ## Configurar Google Drive

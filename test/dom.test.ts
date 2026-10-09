@@ -12,6 +12,9 @@ import {
   renderTabsNav,
 } from '../src/newtab/ui/view';
 import { DEFAULT_TAB_SETTINGS, type TabSettings } from '../src/tabs/park';
+import { renderSaveForm } from '../src/popup/form';
+import { renderLauncher, type LauncherOptions } from '../src/popup/launcher';
+import { bookmarkTargets } from '../src/core/selectors';
 import type { Actions } from '../src/newtab/ui/view';
 import type { SyncManager, SyncStatus } from '../src/sync/manager';
 import { Device } from './device';
@@ -612,8 +615,8 @@ describe('pestañas estacionadas', () => {
     expect(groupLabel(NOW - 5 * 24 * 3_600_000, NOW)).toMatch(/^4 oct /);
   });
 
-  it('la configuración guarda lo que se cambia', () => {
-    let saved: TabSettings = DEFAULT_TAB_SETTINGS;
+  function openWithTabs(initial: TabSettings): { dlg: HTMLElement; saved: () => TabSettings } {
+    let saved = initial;
     openSettings({
       manager: {
         getStatus: () => ({ state: 'idle', lastSync: null, lastError: null, lastResult: null }),
@@ -629,15 +632,219 @@ describe('pestañas estacionadas', () => {
       openImport: () => {},
       tabs: { current: () => saved, save: (next) => (saved = next) },
     });
-    const dlg = document.querySelector('dialog')!;
+    return { dlg: [...document.querySelectorAll('dialog')].at(-1)!, saved: () => saved };
+  }
 
-    const auto = dlg.querySelector<HTMLInputElement>('input[name="tabs-auto"]')!;
-    auto.checked = true;
-    auto.dispatchEvent(new Event('change'));
+  it('"Nunca" es apagado y elegir un tiempo lo activa', () => {
+    const { dlg, saved } = openWithTabs(DEFAULT_TAB_SETTINGS);
+    const when = dlg.querySelector<HTMLSelectElement>('select[name="tabs-when"]')!;
+    expect(when.value).toBe('never');
+
+    when.value = '240';
+    when.dispatchEvent(new Event('change'));
+    expect(saved()).toMatchObject({ auto: true, idleMinutes: 240 });
+
+    when.value = 'never';
+    when.dispatchEvent(new Event('change'));
+    expect(saved()).toMatchObject({ auto: false, idleMinutes: 240 });
+  });
+
+  it('"Otro tiempo" acepta cualquier cantidad y unidad', () => {
+    const { dlg, saved } = openWithTabs(DEFAULT_TAB_SETTINGS);
+    const when = dlg.querySelector<HTMLSelectElement>('select[name="tabs-when"]')!;
+    const custom = dlg.querySelector<HTMLElement>('.settings-custom-idle')!;
+    expect(custom.hidden).toBe(true);
+
+    when.value = 'custom';
+    when.dispatchEvent(new Event('change'));
+    expect(custom.hidden).toBe(false);
+
+    const amount = dlg.querySelector<HTMLInputElement>('input[name="tabs-amount"]')!;
+    const unit = dlg.querySelector<HTMLSelectElement>('select[name="tabs-unit"]')!;
+    amount.value = '3';
+    unit.value = '60';
+    unit.dispatchEvent(new Event('change'));
+    expect(saved()).toMatchObject({ auto: true, idleMinutes: 180 });
+
+    // Por debajo del piso no se guarda.
+    amount.value = '2';
+    unit.value = '1';
+    unit.dispatchEvent(new Event('change'));
+    expect(saved().idleMinutes).toBe(180);
+  });
+
+  it('un tiempo que no está en la lista se muestra como "Otro", en su unidad', () => {
+    const { dlg } = openWithTabs({ auto: true, idleMinutes: 2880, keep: [] });
+    expect(dlg.querySelector<HTMLSelectElement>('select[name="tabs-when"]')!.value).toBe('custom');
+    expect(dlg.querySelector<HTMLInputElement>('input[name="tabs-amount"]')!.value).toBe('2');
+    expect(dlg.querySelector<HTMLSelectElement>('select[name="tabs-unit"]')!.value).toBe('1440');
+  });
+
+  it('normaliza la lista de sitios al guardarla', () => {
+    const { dlg, saved } = openWithTabs(DEFAULT_TAB_SETTINGS);
     const keep = dlg.querySelector<HTMLTextAreaElement>('textarea[name="tabs-keep"]')!;
     keep.value = 'https://www.Meet.google.com/abc\n\nmail.google.com';
     keep.dispatchEvent(new Event('change'));
+    expect(saved().keep).toEqual(['meet.google.com', 'mail.google.com']);
+  });
+});
 
-    expect(saved).toEqual({ auto: true, idleMinutes: 120, keep: ['meet.google.com', 'mail.google.com'] });
+describe('popup "Guardar en Bookie"', () => {
+  function setup(lastCatId: string | null = null) {
+    const d = new Device('aaaa');
+    const dev = d.do((m, s) => m.addBoard(s, 'Dev'));
+    const rust = d.tick(1).do((m, s) => m.addCategory(s, dev.eid, 'Rust'));
+    const go = d.tick(1).do((m, s) => m.addCategory(s, dev.eid, 'Go'));
+    d.tick(1).do((m, s) => m.addCategory(s, dev.eid, 'Recientes', null, 1, 'recent'));
+    const casa = d.tick(1).do((m, s) => m.addBoard(s, 'Casa'));
+    const recetas = d.tick(1).do((m, s) => m.addCategory(s, casa.eid, 'Recetas'));
+    d.tick(1).do((m, s) => m.addBoard(s, 'Vacío'));
+
+    const saved: [string, string][] = [];
+    const host = document.createElement('div');
+    renderSaveForm(host, {
+      page: { url: 'https://doc.rust-lang.org', title: 'The Book' },
+      targets: bookmarkTargets(d.state),
+      lastCatId,
+      onSave: (title, catId) => saved.push([title, catId]),
+      onCancel: () => {},
+      onOpenBookie: () => {},
+    });
+    const board = host.querySelector<HTMLSelectElement>('select[name="board"]')!;
+    const panel = host.querySelector<HTMLSelectElement>('select[name="panel"]')!;
+    return { host, board, panel, saved, ids: { dev: dev.eid, casa: casa.eid, rust: rust.eid, go: go.eid, recetas: recetas.eid } };
+  }
+
+  it('ofrece solo tableros con paneles donde guardar, sin los automáticos', () => {
+    const { board, panel } = setup();
+    expect([...board.options].map((o) => o.textContent)).toEqual(['Dev', 'Casa']);
+    expect([...panel.options].map((o) => o.textContent)).toEqual(['Rust', 'Go']);
+  });
+
+  it('propone el último panel usado, con su tablero', () => {
+    // El reloj simulado hace que los ids sean los mismos en cada setup.
+    const { ids } = setup();
+    const { board, panel } = setup(ids.recetas);
+    expect(board.value).toBe(ids.casa);
+    expect(panel.value).toBe(ids.recetas);
+  });
+
+  it('sin último panel (o si se borró), propone el primero', () => {
+    const { panel, ids } = setup('cat_que_ya_no_existe');
+    expect(panel.value).toBe(ids.rust);
+  });
+
+  it('cambiar de tablero cambia los paneles', () => {
+    const { board, panel, ids } = setup();
+    board.value = ids.casa;
+    board.dispatchEvent(new Event('change'));
+    expect([...panel.options].map((o) => o.textContent)).toEqual(['Recetas']);
+  });
+
+  it('guardar manda el título editado y el panel elegido', () => {
+    const { host, panel, saved, ids } = setup();
+    const title = host.querySelector<HTMLInputElement>('input[name="title"]')!;
+    title.value = '  El libro de Rust  ';
+    panel.value = ids.go;
+    host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(saved).toEqual([['El libro de Rust', ids.go]]);
+  });
+
+  it('sin paneles, explica qué hacer en vez de mostrar selectores vacíos', () => {
+    const host = document.createElement('div');
+    renderSaveForm(host, {
+      page: { url: 'https://x.dev', title: 'X' },
+      targets: [],
+      lastCatId: null,
+      onSave: () => {},
+      onCancel: () => {},
+      onOpenBookie: () => {},
+    });
+    expect(host.querySelector('select')).toBeNull();
+    expect(host.textContent).toContain('Creá uno en Bookie');
+  });
+});
+
+describe('menú del ícono', () => {
+  function setup(over: Partial<LauncherOptions> = {}) {
+    const d = new Device('aaaa');
+    const board = d.do((m, s) => m.addBoard(s, 'Dev'));
+    const cat = d.tick(1).do((m, s) => m.addCategory(s, board.eid, 'Rust'));
+    d.tick(1).do((m, s) => m.addBookmark(s, cat.eid, 'https://doc.rust-lang.org', 'The Rust Book'));
+    d.tick(1).do((m, s) => m.addBookmark(s, cat.eid, 'https://go.dev', 'Go'));
+    const tab = (id: string, url: string, title: string, at: number) =>
+      d.tick(1).do((m) => m.parkTab(id, { url, title, parkedAt: at, group: 'g', from: 'aaaa' }));
+    tab('tab_g_0', 'https://rustlings.dev', 'rustlings', 2);
+    tab('tab_g_1', 'https://news.ycombinator.com', 'Hacker News', 1);
+
+    const opened: string[] = [];
+    const host = document.createElement('div');
+    document.body.append(host);
+    renderLauncher(host, {
+      state: d.state,
+      hidden: new Set(),
+      canSave: true,
+      canSuspend: true,
+      onSave: () => opened.push('save'),
+      onSuspend: () => opened.push('suspend'),
+      onOpenTab: (t) => opened.push(`tab:${t.url}`),
+      onOpenBookmark: (b) => opened.push(`bm:${b.url}`),
+      onOpenBookie: () => opened.push('bookie'),
+      ...over,
+    });
+    const search = host.querySelector<HTMLInputElement>('input[name="q"]')!;
+    const type = (q: string) => {
+      search.value = q;
+      search.dispatchEvent(new Event('input'));
+    };
+    const titles = () => [...host.querySelectorAll('.launcher-section-title')].map((t) => t.textContent);
+    return { host, search, type, titles, opened };
+  }
+
+  it('sin buscar muestra solo las pestañas, la más reciente primero', () => {
+    const { host, titles } = setup();
+    expect(titles()).toEqual(['Pestañas · 2']);
+    expect([...host.querySelectorAll('.launcher-row-title')].map((t) => t.textContent)).toEqual([
+      'rustlings',
+      'Hacker News',
+    ]);
+  });
+
+  it('al buscar muestra pestañas y marcadores en secciones, pestañas primero', () => {
+    const { host, type, titles } = setup();
+    type('rust');
+    expect(titles()).toEqual(['Pestañas · 1', 'Marcadores · 1']);
+    expect(host.querySelector('.launcher-row--bm .launcher-row-meta')!.textContent).toBe('Dev › Rust');
+  });
+
+  it('si no hay pestañas que coincidan, no muestra la sección vacía', () => {
+    const { type, titles } = setup();
+    type('go.dev');
+    expect(titles()).toEqual(['Marcadores · 1']);
+  });
+
+  it('avisa cuando no coincide nada', () => {
+    const { host, type } = setup();
+    type('zzzz');
+    expect(host.textContent).toContain('Nada coincide');
+  });
+
+  it('Enter abre el primer resultado; click abre el elegido', () => {
+    const { host, search, type, opened } = setup();
+    type('rust');
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    host.querySelector<HTMLButtonElement>('.launcher-row--bm')!.click();
+    expect(opened).toEqual(['tab:https://rustlings.dev', 'bm:https://doc.rust-lang.org']);
+  });
+
+  it('oculta las pestañas ya reabiertas cuyo borrado está pendiente', () => {
+    const { titles } = setup({ hidden: new Set(['tab_g_0']) });
+    expect(titles()).toEqual(['Pestañas · 1']);
+  });
+
+  it('en una página interna no ofrece guardar ni suspender', () => {
+    const { host } = setup({ canSave: false, canSuspend: false });
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>('.launcher-tools button')];
+    expect(buttons.every((b) => b.disabled)).toBe(true);
   });
 });
