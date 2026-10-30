@@ -28,7 +28,8 @@ Reemplaza la pestaña nueva por un tablero de marcadores y guarda ahí las pesta
 
 ```
 Bookie reemplaza la página de pestaña nueva por un tablero donde tus marcadores
-viven organizados en categorías, a la vista y a un click.
+viven organizados en categorías, a la vista y a un click. Y si abrís más
+pestañas de las que podés manejar, también las ordena por vos.
 
 En lugar de una lista interminable en la barra del navegador, tenés tableros
 —uno para el trabajo, otro para lo personal, los que quieras— con los marcadores
@@ -45,15 +46,14 @@ QUÉ PODÉS HACER
 
 PESTAÑAS SUSPENDIDAS
 
-Si abrís más pestañas de las que podés manejar, Bookie las ordena por vos. Las
-que no usás hace un rato se cierran y quedan en "Pestañas", arriba de tus
-tableros, agrupadas por el momento en que se cerraron. Un click las vuelve a
-abrir; otro las guarda como marcador.
+Las pestañas que no usás hace un rato se cierran solas y quedan en "Pestañas",
+arriba de tus tableros, agrupadas por el momento en que se cerraron. Un click
+las vuelve a abrir; otro las guarda como marcador en el panel que elijas.
 
 • Vos elegís después de cuánto tiempo sin usarlas: 2 horas, 4, un día, lo que
-  quieras (o lo hacés a mano, con un botón)
-• Nunca se tocan la pestaña activa, las fijadas ni las que reproducen sonido
-• Podés indicar sitios que no se cierran nunca
+  quieras. O las suspendés todas a mano, con un botón
+• Nunca se cierran la pestaña activa, las fijadas ni las que reproducen sonido
+• Podés indicar sitios que no se cierran nunca, como tu correo o tus reuniones
 • Viene desactivado: no se cierra nada hasta que lo actives
 
 DESDE CUALQUIER PÁGINA
@@ -61,7 +61,7 @@ DESDE CUALQUIER PÁGINA
 • Click en el ícono de Bookie: tus pestañas suspendidas y un buscador que
   encuentra pestañas y marcadores a la vez
 • Clic derecho → "Guardar en Bookie…" para guardar la página (o un link) en el
-  panel que elijas, sin salir de donde estás
+  tablero y panel que elijas, sin salir de donde estás
 • Clic derecho → "Suspender en Bookie" para cerrar la pestaña y dejarla en
   Pestañas
 • Atajos de teclado: Alt+Shift+B abre el menú y Alt+Shift+S suspende la pestaña
@@ -69,7 +69,8 @@ DESDE CUALQUIER PÁGINA
 SINCRONIZACIÓN OPCIONAL
 
 Si trabajás en más de una computadora, podés conectar tu cuenta de Google y tener
-los mismos marcadores en todas.
+los mismos marcadores en todas. Las pestañas suspendidas también viajan: lo que
+cerraste en la oficina lo reabrís desde tu casa.
 
 Los datos se guardan en una carpeta privada de TU Google Drive, oculta entre tus
 archivos y accesible solo por esta extensión. No hay servidores intermedios: la
@@ -85,9 +86,9 @@ PRIVACIDAD
 
 • Sin analítica, sin telemetría, sin publicidad, sin rastreadores
 • No se recolecta ningún dato: el desarrollador no tiene servidores
-• No se lee tu historial de navegación ni el contenido de las páginas. Para
-  estacionar pestañas se mira la dirección, el título y hace cuánto no usás cada
-  pestaña abierta, y solo se guardan las que se estacionan
+• No se lee tu historial de navegación ni el contenido de las páginas
+• Para suspender pestañas, Bookie mira solo la dirección, el título y hace
+  cuánto no usás cada pestaña abierta. Guarda únicamente las que se suspenden
 • Los íconos salen del caché de Chrome, no se le piden a ningún servicio externo
 ```
 
@@ -201,29 +202,38 @@ si el usuario la habilita.
 ### `tabs`
 
 ```
-Permite estacionar pestañas: leer la dirección, el título y el momento de último
-uso de las pestañas abiertas para cerrar las que el usuario no usa hace más del
-tiempo que eligió, y conservarlas en su tablero para reabrirlas. La función viene
-desactivada. No se lee el contenido de las páginas ni el historial, y solo se
-guardan las pestañas que efectivamente se estacionan.
+Se usa para suspender pestañas y para guardar la página actual.
+
+Para suspender, lee la dirección, el título y el momento de último uso de las
+pestañas abiertas, cierra las que el usuario no usa hace más del tiempo que
+eligió y las conserva en su tablero para reabrirlas con un click. La función
+automática viene desactivada; el usuario también puede suspender una pestaña a
+mano desde el clic derecho, el ícono de la extensión o un atajo de teclado.
+
+Para guardar, lee la dirección y el título de la pestaña activa cuando el
+usuario elige "Guardar en Bookie".
+
+No se lee el contenido de las páginas ni el historial de navegación, y solo se
+guardan las pestañas que efectivamente se suspenden o se guardan.
 ```
 
 ### `alarms`
 
 ```
 Revisa una vez por minuto si hay pestañas que llevan sin usarse más del tiempo
-elegido por el usuario. Sin una alarma, el estacionamiento automático solo podría
-ocurrir al abrir una pestaña nueva. Si la función está desactivada, la revisión
-termina sin hacer nada.
+elegido por el usuario, para suspenderlas. Sin una alarma, la suspensión
+automática solo podría ocurrir al abrir una pestaña nueva. Si el usuario no la
+activó, la revisión termina sin hacer nada.
 ```
 
 ### `contextMenus`
 
 ```
-Agrega dos opciones al clic derecho sobre una página o un link: "Guardar en
-Bookie…", que abre el formulario de la extensión para elegir en qué panel
-guardar la página, y "Suspender en Bookie", que cierra la pestaña y la conserva
-en el tablero de pestañas. Solo actúan cuando el usuario las elige.
+Agrega dos opciones al clic derecho: "Guardar en Bookie…" (sobre una página o
+un link), que abre el formulario de la extensión para elegir en qué tablero y
+panel guardarlo, y "Suspender en Bookie" (sobre una página o el ícono de la
+extensión), que cierra la pestaña y la conserva en el tablero de pestañas para
+reabrirla después. Solo actúan cuando el usuario las elige.
 ```
 
 ### `host_permissions` — `https://www.googleapis.com/` y `https://oauth2.googleapis.com/`
