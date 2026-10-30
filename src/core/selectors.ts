@@ -202,12 +202,12 @@ export function counts(state: State): { boards: number; cats: number; bms: numbe
 
 // --- Pestañas estacionadas ---
 
-/** Una tanda: las pestañas que se cerraron juntas. */
+/** Las pestañas suspendidas en un mismo día. */
 export interface TabGroup {
   id: string;
-  /** Cuándo se estacionó la tanda. */
+  /** Cuándo se estacionó la tanda más reciente del día. */
   at: number;
-  /** Máquina donde estaban abiertas. */
+  /** Máquina donde estaban abiertas; vacío si el día mezcla varias. */
   from: string;
   tabs: ParkedTab[];
 }
@@ -220,25 +220,40 @@ export function parkedTabs(state: State): ParkedTab[] {
 }
 
 /**
- * Pestañas agrupadas por tanda, la más reciente primero.
+ * Pestañas agrupadas por día (hora local), el más reciente primero.
  *
- * Dentro de la tanda se respeta el orden en que estaban: el id lleva la
- * posición (ver tabs/park.ts), así que ordenar por id lo reconstruye.
+ * Dentro del día van las tandas de la más nueva a la más vieja, y dentro de
+ * cada tanda se respeta el orden en que estaban: el id lleva la posición (ver
+ * tabs/park.ts), así que ordenar por id lo reconstruye.
  */
 export function tabGroups(state: State, query = ''): TabGroup[] {
   const q = query.trim().toLowerCase();
-  const groups = new Map<string, TabGroup>();
+  const batches = new Map<string, { at: number; tabs: ParkedTab[] }>();
 
   for (const tab of parkedTabs(state)) {
     if (q && !tab.title.toLowerCase().includes(q) && !tab.url.toLowerCase().includes(q)) continue;
-    const group = groups.get(tab.group) ?? { id: tab.group, at: tab.parkedAt, from: tab.from, tabs: [] };
-    group.at = Math.max(group.at, tab.parkedAt);
-    group.tabs.push(tab);
-    groups.set(tab.group, group);
+    const batch = batches.get(tab.group) ?? { at: tab.parkedAt, tabs: [] };
+    batch.at = Math.max(batch.at, tab.parkedAt);
+    batch.tabs.push(tab);
+    batches.set(tab.group, batch);
   }
 
-  for (const group of groups.values()) {
-    group.tabs.sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
+  const days = new Map<string, TabGroup>();
+  const sorted = [...batches.entries()].sort(([a, x], [b, y]) => y.at - x.at || (a < b ? -1 : 1));
+  for (const [, batch] of sorted) {
+    batch.tabs.sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
+    const id = dayKey(batch.at);
+    const day = days.get(id) ?? { id, at: batch.at, from: batch.tabs[0]!.from, tabs: [] };
+    for (const tab of batch.tabs) {
+      if (tab.from !== day.from) day.from = '';
+      day.tabs.push(tab);
+    }
+    days.set(id, day);
   }
-  return [...groups.values()].sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+  return [...days.values()];
+}
+
+function dayKey(at: number): string {
+  const d = new Date(at);
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { tabGroups } from '../src/core/selectors';
+import { parkedTabs, tabGroups } from '../src/core/selectors';
 import { MENU_SAVE, MENU_SUSPEND, COMMAND_SUSPEND, onCommand, onMenuClick } from '../src/tabs/menu';
 import {
   pendingDismissals,
@@ -110,7 +110,7 @@ describe('suspender una pestaña', () => {
     await suspendTab(tab(2), NOW + SUSPEND_GROUP_MS + 1);
     const d = new Device('aaaa');
     await drainInto(d);
-    expect(tabGroups(d.state)).toHaveLength(2);
+    expect(new Set(parkedTabs(d.state).map((t) => t.group)).size).toBe(2);
   });
 });
 

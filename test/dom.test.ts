@@ -583,10 +583,9 @@ describe('pestañas estacionadas', () => {
     return host;
   }
 
-  it('una sección por tanda, con cuándo y desde qué máquina', () => {
+  it('una sección por día, con cuál y desde qué máquina', () => {
     const titles = [...render(parked()).querySelectorAll('.tabs-group .panel-title')].map((t) => t.textContent);
-    expect(titles[0]).toMatch(/^Hoy /);
-    expect(titles[1]).toMatch(/^Ayer .* · en Laptop$/);
+    expect(titles).toEqual(['Hoy', 'Ayer · en Laptop']);
   });
 
   it('cada fila es un link a la página, identificado para restaurarla', () => {
@@ -610,9 +609,9 @@ describe('pestañas estacionadas', () => {
   });
 
   it('las etiquetas de tiempo: hoy, ayer, fecha', () => {
-    expect(groupLabel(NOW - 60_000, NOW)).toMatch(/^Hoy \d\d:\d\d$/);
-    expect(groupLabel(NOW - 20 * 3_600_000, NOW)).toMatch(/^Ayer /);
-    expect(groupLabel(NOW - 5 * 24 * 3_600_000, NOW)).toMatch(/^4 oct /);
+    expect(groupLabel(NOW - 60_000, NOW)).toBe('Hoy');
+    expect(groupLabel(NOW - 20 * 3_600_000, NOW)).toBe('Ayer');
+    expect(groupLabel(NOW - 5 * 24 * 3_600_000, NOW)).toBe('4 oct');
   });
 
   function openWithTabs(initial: TabSettings): { dlg: HTMLElement; saved: () => TabSettings } {

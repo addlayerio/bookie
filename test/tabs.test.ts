@@ -91,17 +91,27 @@ describe('qué se estaciona', () => {
 });
 
 describe('tablero de pestañas', () => {
-  it('agrupa por tanda, la más reciente primero, en el orden original', () => {
+  it('agrupa por día: la tanda más reciente primero, cada una en su orden original', () => {
     const d = new Device('aaaa');
     park(d, 'vieja', ['https://a.dev', 'https://b.dev'], NOW - HOUR);
     park(d, 'nueva', Array.from({ length: 12 }, (_, i) => `https://n.dev/${i}`), NOW);
 
     const groups = tabGroups(d.state);
-    expect(groups.map((g) => g.id)).toEqual(['nueva', 'vieja']);
+    expect(groups).toHaveLength(1);
     // Orden numérico: la 10 va después de la 2, no entre la 1 y la 2.
-    expect(groups[0]!.tabs.map((t) => t.url)).toEqual(
-      Array.from({ length: 12 }, (_, i) => `https://n.dev/${i}`),
-    );
+    expect(groups[0]!.tabs.map((t) => t.url)).toEqual([
+      ...Array.from({ length: 12 }, (_, i) => `https://n.dev/${i}`),
+      'https://a.dev',
+      'https://b.dev',
+    ]);
+  });
+
+  it('días distintos van en grupos distintos, el más reciente primero', () => {
+    const d = new Device('aaaa');
+    park(d, 'anteayer', ['https://a.dev'], NOW - 48 * HOUR);
+    park(d, 'hoy', ['https://b.dev'], NOW);
+
+    expect(tabGroups(d.state).map((g) => g.tabs.map((t) => t.url))).toEqual([['https://b.dev'], ['https://a.dev']]);
   });
 
   it('restaurar o descartar la saca del tablero', () => {

@@ -613,15 +613,12 @@ function hostLabel(url: string): string {
   }
 }
 
-/** "Hoy 14:30", "Ayer 09:10", "12 oct 18:00". */
+/** "Hoy", "Ayer", "12 oct". */
 export function groupLabel(at: number, now: number): string {
-  const date = new Date(at);
-  const time = date.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
   const startOfToday = new Date(now);
   startOfToday.setHours(0, 0, 0, 0);
   const dayMs = 24 * 60 * 60 * 1000;
-  if (at >= startOfToday.getTime()) return `Hoy ${time}`;
-  if (at >= startOfToday.getTime() - dayMs) return `Ayer ${time}`;
-  const day = date.toLocaleDateString('es', { day: 'numeric', month: 'short' }).replace('.', '');
-  return `${day} ${time}`;
+  if (at >= startOfToday.getTime()) return 'Hoy';
+  if (at >= startOfToday.getTime() - dayMs) return 'Ayer';
+  return new Date(at).toLocaleDateString('es', { day: 'numeric', month: 'short' }).replace('.', '');
 }
